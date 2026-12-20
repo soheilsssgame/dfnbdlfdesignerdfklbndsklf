@@ -1,0 +1,113 @@
+.review-modal {
+  width: min(100%, 920px);
+  max-height: min(86vh, 900px);
+  overflow: auto;
+  border-radius: 16px;
+  background: #fff;
+  padding: 23px;
+  box-shadow: 0 22px 70px #17172e38;
+  animation: modalIn 0.2s ease-out;
+}
+.review-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-bottom: 17px;
+}
+.review-head h2 {
+  font-size: 17px;
+  color: #30364d;
+  margin: 5px 0 4px;
+}
+.review-head p {
+  font-size: 9px;
+  color: #868a9a;
+  margin: 0;
+}
+.review-head p span {
+  color: #7668c7;
+}
+.review-columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 11px;
+}
+.review-column {
+  border: 1px solid #eceef3;
+  border-radius: 10px;
+  overflow: hidden;
+  min-width: 0;
+}
+.review-column > b {
+  height: 36px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 11px;
+  font-size: 9px;
+  color: #73788a;
+  background: #fafafd;
+  border-bottom: 1px solid #eceef3;
+}
+.review-column > b span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #a9acb9;
+}
+.review-column.proposed > b span {
+  background: #4eb18a;
+}
+.review-column pre {
+  max-height: 46vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  direction: rtl;
+  text-align: right;
+  padding: 12px;
+  margin: 0;
+  font:
+    10px/2 "Vazirmatn Variable",
+    Tahoma,
+    sans-serif;
+  color: #51576a;
+}
+.review-column.proposed {
+  border-color: #d9d5f2;
+}
+.review-column.proposed > b {
+  background: #faf9ff;
+  color: #5e50bb;
+}
+.review-warning {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  background: #fff8ed;
+  color: #987341;
+  font-size: 8px;
+}
+.review-actions {
+  display: flex;
+  justify-content: flex-start;
+  gap: 8px;
+  margin-top: 14px;
+}
+.review-actions .primary-btn {
+  min-width: 112px;
+}
+@media (max-width: 650px) {
+  .review-modal {
+    padding: 16px;
+  }
+  .review-columns {
+    grid-template-columns: 1fr;
+  }
+  .review-column pre {
+    max-height: 28vh;
+  }
+}

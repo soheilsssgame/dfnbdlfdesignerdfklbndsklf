@@ -1,0 +1,86 @@
+name: naghshegar
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?Set POSTGRES_ADMIN_PASSWORD in .env}
+      POSTGRES_DB: postgres
+      KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?Set KEYCLOAK_DB_PASSWORD in .env}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./scripts/init-postgres.sh:/docker-entrypoint-initdb.d/10-init-databases.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.3
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL_HOST: postgres
+      KC_DB_URL_DATABASE: keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?Set KEYCLOAK_DB_PASSWORD in .env}
+      KC_HOSTNAME: http://localhost:8081
+      KC_HOSTNAME_STRICT: "false"
+      KC_HEALTH_ENABLED: "true"
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USER:?Set KEYCLOAK_ADMIN_USER in .env}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Set KEYCLOAK_ADMIN_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:8081:8080"
+    volumes:
+      - keycloak-data:/opt/keycloak/data
+      - ./config/keycloak-realm.json:/opt/keycloak/data/import/naghshegar-realm.json:ro
+
+  seaweed-master:
+    image: chrislusf/seaweedfs:4.58
+    restart: unless-stopped
+    command: ["master", "-ip=seaweed-master", "-ip.bind=0.0.0.0", "-mdir=/data"]
+    volumes:
+      - seaweed-master-data:/data
+
+  seaweed-volume:
+    image: chrislusf/seaweedfs:4.58
+    restart: unless-stopped
+    depends_on: [seaweed-master]
+    command: ["volume", "-ip=seaweed-volume", "-ip.bind=0.0.0.0", "-master=seaweed-master:9333", "-dir=/data", "-port=8080"]
+    volumes:
+      - seaweed-volume-data:/data
+
+  seaweed-filer:
+    image: chrislusf/seaweedfs:4.58
+    restart: unless-stopped
+    depends_on: [seaweed-master, seaweed-volume]
+    command: ["filer", "-ip=seaweed-filer", "-ip.bind=0.0.0.0", "-master=seaweed-master:9333", "-defaultStoreDir=/data"]
+    volumes:
+      - seaweed-filer-data:/data
+
+  seaweed-s3:
+    image: chrislusf/seaweedfs:4.58
+    restart: unless-stopped
+    depends_on: [seaweed-master, seaweed-volume, seaweed-filer]
+    command: ["s3", "-ip.bind=0.0.0.0", "-filer=seaweed-filer:8888"]
+    environment:
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY:?Set S3_ACCESS_KEY in .env}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:?Set S3_SECRET_KEY in .env}
+    ports:
+      - "127.0.0.1:8333:8333"
+
+volumes:
+  postgres-data:
+  keycloak-data:
+  seaweed-master-data:
+  seaweed-volume-data:
+  seaweed-filer-data:

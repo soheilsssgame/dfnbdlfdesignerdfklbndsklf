@@ -1,0 +1,36 @@
+{
+  "name": "naghshegar-studio",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently -k -n api,web \"node --env-file-if-exists=.env server.mjs\" \"vite\"",
+    "build": "vite build",
+    "preview": "vite preview --host 0.0.0.0",
+    "test": "node --test",
+    "dev:web": "vite",
+    "dev:api": "node --env-file-if-exists=.env server.mjs",
+    "format": "prettier --write src test db server.mjs vite.config.js README.md docs/MASTER-PLAN.fa.md",
+    "db:migrate": "node --env-file-if-exists=.env db/migrate.mjs",
+    "start": "node --env-file-if-exists=.env server.mjs"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1194.0",
+    "@fontsource-variable/vazirmatn": "^5.3.1",
+    "docx": "^9.18.0",
+    "lucide-react": "^1.94.0",
+    "openid-client": "^6.9.1",
+    "pg": "^8.23.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.3.1",
+    "concurrently": "^10.1.0",
+    "prettier": "^3.10.3",
+    "vite": "^8.4.4"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "realm": "naghshegar",
+  "enabled": true,
+  "displayName": "نقش‌نگار",
+  "sslRequired": "none",
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "rememberMe": false,
+  "bruteForceProtected": true,
+  "roles": {
+    "realm": [
+      { "name": "studio-admin", "description": "مدیریت فضای کاری" },
+      { "name": "studio-designer", "description": "ایجاد و ویرایش پروژه‌ها" },
+      { "name": "studio-viewer", "description": "مشاهدهٔ پروژه‌ها" }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "naghshegar-studio",
+      "name": "نقش‌نگار",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "frontchannelLogout": true,
+      "redirectUris": ["http://localhost:5173/api/auth/callback"],
+      "webOrigins": ["http://localhost:5173"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      },
+      "defaultClientScopes": ["profile", "email", "roles", "web-origins"]
+    }
+  ]
+}
