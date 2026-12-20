@@ -100,6 +100,7 @@ function App() {
   const [busy, setBusy] = useState(false);
   const [aiStatus, setAiStatus] = useState({
     available: false,
+    visionEnabled: false,
     provider: "OpenAI-compatible",
   });
   const [pendingEdit, setPendingEdit] = useState(null);
@@ -172,6 +173,7 @@ function App() {
         setHealth(healthData);
         setAiStatus({
           available: healthData.modelConfigured,
+          visionEnabled: healthData.visionEnabled,
           provider: healthData.provider,
           model: healthData.model,
         });
@@ -226,6 +228,7 @@ function App() {
           setHealth(status);
           setAiStatus({
             available: status.modelConfigured,
+            visionEnabled: status.visionEnabled,
             provider: status.provider,
             model: status.model,
           });
@@ -410,7 +413,10 @@ function App() {
     }
     setHistory((prev) => [...prev.slice(-19), { ...active }]);
     setFuture([]);
-    patch({ content: pendingEdit.next });
+    patch({
+      content: pendingEdit.next,
+      ...(pendingEdit.nextDesign ? { design: pendingEdit.nextDesign } : {}),
+    });
     setPendingEdit(null);
     setMessages((prev) => [
       ...prev,
@@ -483,11 +489,20 @@ function App() {
             };
           }),
         );
-        setNotice(
-          asset.processingStatus === "text-ready"
-            ? `«${asset.name}» به فضای امن پروژه اضافه شد و متن قابل‌خواندن استخراج شد.`
-            : `«${asset.name}» در فضای امن پروژه ذخیره شد؛ استخراج محتوای این قالب هنوز پیکربندی نشده است.`,
-        );
+        const statusMessage =
+          {
+            "template-ready":
+              "ساختار عنوان‌ها، فهرست‌ها و جدول‌های الگو استخراج شد.",
+            "text-ready":
+              "متن قابل‌خواندن استخراج و برای درخواست‌های بعدی ذخیره شد.",
+            "vision-ready": aiStatus.visionEnabled
+              ? "تصویر ذخیره شد و برای تحلیل بصری به مدل ارسال می‌شود."
+              : "تصویر ذخیره شد؛ برای اینکه مدل آن را ببیند، مدیر باید تحلیل تصویری را در سرور فعال کند.",
+            unsupported:
+              "فایل ذخیره شد، اما متن یا layout از این قالب استخراج نمی‌شود.",
+            failed: "فایل ذخیره شد، اما استخراج ساختار آن شکست خورد.",
+          }[asset.processingStatus] || "فایل در فضای امن پروژه ذخیره شد.";
+        setNotice(`«${asset.name}»: ${statusMessage}`);
       } catch (error) {
         if (reservedAssetId) {
           try {
@@ -577,8 +592,14 @@ function App() {
         body: { projectId: activeId, instruction: ask },
       });
       const next = result.content;
+      const nextDesign = result.design || null;
       const source = result.provider || aiStatus.provider;
-      if (next.trim() === original.trim()) {
+      const designChanged = Boolean(
+        nextDesign &&
+        JSON.stringify(nextDesign) !==
+          JSON.stringify(active.design || defaultDesign),
+      );
+      if (next.trim() === original.trim() && !designChanged) {
         setMessages((previous) => [
           ...previous,
           {
@@ -591,6 +612,8 @@ function App() {
           original,
           next,
           source,
+          nextDesign,
+          originalDesign: active.design || defaultDesign,
           request: ask,
           projectId: activeId,
         });
@@ -598,7 +621,9 @@ function App() {
           ...previous,
           {
             role: "assistant",
-            text: `پیش‌نویس از ${source} آماده شد. پیش از اعمال، نسخهٔ فعلی و تغییر را مقایسه و تأیید کن.`,
+            text: designChanged
+              ? `پیش‌نویس محتوا و پیشنهاد هویت بصری از ${source} آماده شد؛ برای اعمال هر دو، مقایسه و تأیید کن.`
+              : `پیش‌نویس از ${source} آماده شد. پیش از اعمال، نسخهٔ فعلی و تغییر را مقایسه و تأیید کن.`,
           },
         ]);
       }
@@ -1195,9 +1220,38 @@ function App() {
                 <pre>{pendingEdit.next}</pre>
               </div>
             </div>
+            {pendingEdit.nextDesign && (
+              <section className="design-review">
+                <b>هویت بصری پیشنهادی از الگوی مرجع</b>
+                <p>
+                  {pendingEdit.nextDesign.name || "بدون نام برند"}
+                  {pendingEdit.nextDesign.tagline
+                    ? ` · ${pendingEdit.nextDesign.tagline}`
+                    : ""}
+                  {` · فونت ${pendingEdit.nextDesign.font || "Vazirmatn"}`}
+                </p>
+                <div className="design-review-colors">
+                  {(pendingEdit.nextDesign.colors || []).map((color) => (
+                    <span key={color.id}>
+                      <i
+                        style={{
+                          background: /^#[\da-f]{6}$/i.test(color.value)
+                            ? color.value
+                            : "#ffffff",
+                        }}
+                      />
+                      {color.name || color.id} {color.value}
+                    </span>
+                  ))}
+                </div>
+                <small>
+                  با پذیرش تغییر، این تنظیمات در همین گفت‌وگو ذخیره می‌شوند.
+                </small>
+              </section>
+            )}
             <div className="review-warning">
-              <ShieldCheck size={14} /> متن پیشنهادی را با دقت بررسی کن. مسئولیت
-              تأیید محتوا با خودت است.
+              <ShieldCheck size={14} /> متن و هویت پیشنهادی را بررسی کن؛ فقط با
+              پذیرش تو اعمال و ذخیره می‌شوند.
             </div>
             <div className="review-actions">
               <button className="secondary-btn" onClick={rejectPending}>
@@ -1451,6 +1505,21 @@ function ChatPage({
                         ? "محتوا"
                         : "مرجع"}{" "}
                     · {file.name}
+                    <small className="attachment-status">
+                      {file.processingStatus === "template-ready"
+                        ? "ساختار الگو استخراج شد"
+                        : file.processingStatus === "text-ready"
+                          ? "متن آمادهٔ استفاده"
+                          : file.processingStatus === "vision-ready"
+                            ? aiStatus.visionEnabled
+                              ? "آمادهٔ تحلیل تصویری مدل"
+                              : "ذخیره‌شده؛ تحلیل تصویری خاموش"
+                            : file.processingStatus === "unsupported"
+                              ? "متن/چیدمان قابل استخراج نیست"
+                              : file.processingStatus === "failed"
+                                ? "استخراج ناموفق"
+                                : "در انتظار پردازش"}
+                    </small>
                   </span>
                   <button
                     aria-label="حذف پیوست"
@@ -1501,9 +1570,11 @@ function ChatPage({
               </button>
               <span className="compose-safety">
                 <ShieldCheck size={12} />
-                {aiStatus.available
-                  ? "فقط متنِ استخراج‌شده و راهنمای طراحی به مدل می‌رود؛ فایل باینری نه"
-                  : "متن تا اتصال مدل از دستگاه خارج نمی‌شود"}
+                {!aiStatus.available
+                  ? "متن تا اتصال مدل از دستگاه خارج نمی‌شود"
+                  : aiStatus.visionEnabled
+                    ? "متن و تصاویر قالب برای تحلیل به provider مدل ارسال می‌شوند"
+                    : "متن استخراج‌شده ارسال می‌شود؛ تصویر قالب به مدل نمی‌رود"}
               </span>
               <button
                 className="chat-send"
@@ -1517,7 +1588,9 @@ function ChatPage({
           </div>
           <p className="compose-caption">
             {aiStatus.available
-              ? `درخواست با ${aiStatus.provider} پردازش می‌شود. فایل‌های باینری هنوز خوانده نمی‌شوند؛ فقط متن فایل‌های پشتیبانی‌شده ارسال می‌شود.`
+              ? aiStatus.visionEnabled
+                ? `درخواست با ${aiStatus.provider} پردازش می‌شود؛ متن استخراج‌شده و تصویرهای قالب برای تحلیل دیداری به provider فرستاده می‌شوند.`
+                : `درخواست با ${aiStatus.provider} پردازش می‌شود؛ فقط متن استخراج‌شده ارسال می‌شود. تحلیل تصویری باید جداگانه در تنظیمات امن سرور فعال شود.`
               : "مدل هنوز وصل نیست. متن فایل‌های پشتیبانی‌شده محلی استخراج می‌شود، اما برای طراحی هوشمند باید provider را متصل کنی."}
           </p>
         </div>

@@ -27,6 +27,7 @@ test("enterprise API fails closed without configured identity and database", asy
     "AI_API_KEY",
     "AI_MODEL",
     "AI_BASE_URL",
+    "AI_VISION_ENABLED",
   ])
     delete env[key];
   const child = spawn(process.execPath, ["server.mjs"], {
@@ -55,6 +56,7 @@ test("enterprise API fails closed without configured identity and database", asy
   assert.equal(health.databaseReady, false);
   assert.equal(health.storageConfigured, false);
   assert.equal(health.modelConfigured, false);
+  assert.equal(health.visionEnabled, false);
 
   const auth = await fetch(`http://127.0.0.1:${port}/api/auth/session`).then(
     (response) => response.json(),

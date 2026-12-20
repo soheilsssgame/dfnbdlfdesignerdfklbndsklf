@@ -111,3 +111,48 @@
     max-height: 28vh;
   }
 }
+
+.design-review {
+  margin: 0 0 14px;
+  padding: 14px 16px;
+  border: 1px solid #e5e9f3;
+  border-radius: 12px;
+  background: #f8f9fd;
+}
+.design-review > b {
+  color: #273975;
+  font-size: 12px;
+}
+.design-review > p {
+  margin: 6px 0 10px;
+  color: #52596e;
+  font-size: 11px;
+}
+.design-review-colors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.design-review-colors span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 7px;
+  border: 1px solid #e4e6ef;
+  border-radius: 7px;
+  background: #fff;
+  color: #565c70;
+  font-size: 9px;
+}
+.design-review-colors i {
+  width: 13px;
+  height: 13px;
+  border: 1px solid #dfe1e9;
+  border-radius: 4px;
+}
+.design-review > small {
+  display: block;
+  margin-top: 9px;
+  color: #7d8395;
+  font-size: 10px;
+}

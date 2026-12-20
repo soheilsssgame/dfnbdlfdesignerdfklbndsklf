@@ -477,11 +477,19 @@
   font-size: 7px;
 }
 .compose-file span {
-  max-width: 180px;
+  max-width: 220px;
+  display: flex;
+  flex-direction: column;
   white-space: nowrap;
   text-overflow: ellipsis;
   overflow: hidden;
   color: #62677a;
+}
+.attachment-status {
+  color: #8a8fa1;
+  font-size: 9px;
+  text-overflow: ellipsis;
+  overflow: hidden;
 }
 .compose-file button {
   border: 0;

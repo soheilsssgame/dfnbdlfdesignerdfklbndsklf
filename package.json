@@ -10,7 +10,7 @@
     "test": "node --test",
     "dev:web": "vite",
     "dev:api": "node --env-file-if-exists=.env server.mjs",
-    "format": "prettier --write src test db server.mjs vite.config.js README.md docs/MASTER-PLAN.fa.md",
+    "format": "prettier --write src test db server server.mjs vite.config.js README.md docs/MASTER-PLAN.fa.md",
     "db:migrate": "node --env-file-if-exists=.env db/migrate.mjs",
     "start": "node --env-file-if-exists=.env server.mjs"
   },
@@ -19,7 +19,9 @@
     "@fontsource-variable/vazirmatn": "^5.3.1",
     "docx": "^9.18.0",
     "lucide-react": "^1.94.0",
+    "mammoth": "^1.13.1",
     "openid-client": "^6.9.1",
+    "pdfjs-dist": "^6.5.438",
     "pg": "^8.23.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
@@ -31,6 +33,6 @@
     "vite": "^8.4.4"
   },
   "engines": {
-    "node": ">=22.12.0"
+    "node": ">=22.13.0"
   }
 }

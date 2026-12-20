@@ -1,0 +1,54 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { parseModelResponse } from "../server/model-output.mjs";
+
+test("model output keeps content separate and proposes only safe brand fields", () => {
+  const current = {
+    name: "Brand",
+    font: "Tahoma",
+    colors: [{ id: "primary", name: "Current", value: "#112233" }],
+  };
+  const result = parseModelResponse(
+    JSON.stringify({
+      content: "# عنوان\nمتن",
+      design: {
+        name: "Brand",
+        font: "Arial",
+        colors: [
+          { id: "primary", name: "اصلی", value: "#aabbcc" },
+          {
+            id: "secondary",
+            name: "نامعتبر",
+            value: "url(javascript:alert(1))",
+          },
+        ],
+      },
+    }),
+    current,
+  );
+  assert.equal(result.content, "# عنوان\nمتن");
+  assert.equal(result.design.font, "Arial");
+  assert.equal(
+    result.design.colors.find((color) => color.id === "primary").value,
+    "#AABBCC",
+  );
+  assert.equal(
+    result.design.colors.some((color) => color.id === "secondary"),
+    false,
+  );
+});
+
+test("legacy Markdown responses remain accepted without inventing a design", () => {
+  assert.deepEqual(parseModelResponse("# عنوان\nمتن", {}), {
+    content: "# عنوان\nمتن",
+    design: null,
+  });
+});
+
+test("fenced JSON response can be parsed", () => {
+  const result = parseModelResponse(
+    '```json\n{"content":"متن","design":null}\n```',
+  );
+  assert.equal(result.content, "متن");
+  assert.equal(result.design, null);
+});
