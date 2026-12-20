@@ -4,6 +4,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Packer } from "docx";
 import { createWordDocument } from "../src/wordExport.js";
+import { closeLocalOcrWorkers } from "../server/local-ocr.mjs";
 import { extractAsset } from "../server/file-extract.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -13,11 +14,16 @@ const templatePath = resolve(
 );
 const sourcePath = resolve(root, "samples/sample-copy-fa.txt");
 const outputPath = resolve(root, "samples/output/نمونه-رزومه.docx");
-const template = await extractAsset(await readFile(templatePath), {
-  original_name: "Resume_Template.pdf",
-  media_type: "application/pdf",
-  role: "template",
-});
+let template;
+try {
+  template = await extractAsset(await readFile(templatePath), {
+    original_name: "Resume_Template.pdf",
+    media_type: "application/pdf",
+    role: "template",
+  });
+} finally {
+  await closeLocalOcrWorkers();
+}
 assert.equal(template.status, "template-ready");
 assert.match(template.text, /خلاصه اجرایی/);
 assert.match(template.text, /سوابق شغلی/);
