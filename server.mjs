@@ -1089,7 +1089,7 @@ async function handle(req, res) {
       return json(res, 404, { error: "پروژه پیدا نشد." });
     const project = projectResult.rows[0];
     const assetsResult = await pool.query(
-      "SELECT id, object_key, size_bytes, original_name, role, media_type, extracted_text, processing_status FROM assets WHERE project_id = $1 AND workspace_id = $2 AND (extracted_text <> '' OR (role = 'template' AND processing_status = 'vision-ready')) ORDER BY created_at DESC LIMIT 8",
+      "SELECT id, object_key, size_bytes, original_name, role, media_type, extracted_text, processing_status FROM assets WHERE project_id = $1 AND workspace_id = $2 AND (extracted_text <> '' OR (role = 'template' AND (processing_status = 'vision-ready' OR media_type IN ('image/png', 'image/jpeg')))) ORDER BY created_at DESC LIMIT 8",
       [project.id, session.workspace_id],
     );
     let referenceBudget = 30_000;
@@ -1113,7 +1113,9 @@ async function handle(req, res) {
       const extension = item.original_name.split(".").pop()?.toLowerCase();
       return (
         item.processing_status === "vision-ready" ||
-        (item.role === "template" && extension === "docx")
+        (item.role === "template" &&
+          (["image/png", "image/jpeg"].includes(item.media_type) ||
+            extension === "docx"))
       );
     });
     if (process.env.AI_VISION_ENABLED === "true" && s3) {
@@ -1136,7 +1138,11 @@ async function handle(req, res) {
       };
       for (const asset of visualAssets) {
         if (imageContent.length >= 3) break;
-        if (asset.processing_status === "vision-ready") {
+        if (
+          asset.processing_status === "vision-ready" ||
+          (asset.role === "template" &&
+            ["image/png", "image/jpeg"].includes(asset.media_type))
+        ) {
           if (Number(asset.size_bytes) > 4 * 1024 * 1024) continue;
           try {
             const object = await s3.send(

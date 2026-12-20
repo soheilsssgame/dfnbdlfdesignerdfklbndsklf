@@ -4,6 +4,63 @@ import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 const MAX_EXTRACTED_CHARS = 24_000;
 const MAX_PDF_PAGES = 30;
 
+async function runOCR(buffer, asset) {
+  const baseUrl = process.env.OCR_SERVICE_URL?.replace(/\/$/, "");
+  const token = process.env.OCR_SHARED_TOKEN;
+  if (!baseUrl || !token) return { text: "", status: "ocr-unavailable" };
+  const form = new FormData();
+  form.append(
+    "file",
+    new Blob([buffer], { type: asset.media_type }),
+    asset.original_name,
+  );
+  let response;
+  try {
+    response = await fetch(`${baseUrl}/v1/ocr`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}` },
+      body: form,
+      signal: AbortSignal.timeout(300_000),
+    });
+  } catch (error) {
+    console.error(
+      "OCR service request failed:",
+      error?.name || "unknown error",
+    );
+    return {
+      text: "",
+      status: error instanceof TypeError ? "ocr-unavailable" : "failed",
+    };
+  }
+  if (!response.ok) return { text: "", status: "failed" };
+  try {
+    const result = await response.json();
+    const recognized = String(result.text || "")
+      .trim()
+      .slice(0, MAX_EXTRACTED_CHARS);
+    if (!recognized) return { text: "", status: "unsupported" };
+    const pages = Math.min(Number(result.pages) || 1, MAX_PDF_PAGES);
+    const note = [
+      result.truncated && "متن خروجی به سقف ذخیره‌سازی بریده شده است",
+      result.pageLimitApplied && "فقط ۳۰ صفحهٔ نخست فایل پردازش شده است",
+    ]
+      .filter(Boolean)
+      .join("؛ ");
+    const noteText = note ? ` ${note}.` : "";
+    const prefix = `[متن OCR با PaddleOCR-VL 1.8 از ${pages} صفحه استخراج شده است؛ خطای بازشناسی ممکن است وجود داشته باشد.${noteText}]\n`;
+    return {
+      text: truncate(prefix + recognized),
+      status: asset.role === "template" ? "template-ready" : "text-ready",
+    };
+  } catch (error) {
+    console.error(
+      "OCR service response could not be read:",
+      error?.name || "unknown error",
+    );
+    return { text: "", status: "failed" };
+  }
+}
+
 function decodeEntities(value) {
   return value
     .replace(/&nbsp;/gi, " ")
@@ -95,13 +152,17 @@ async function extractPdf(buffer) {
     document = await loadingTask.promise;
     const pageCount = Math.min(document.numPages, MAX_PDF_PAGES);
     const pageSummaries = [];
+    let scannedPages = 0;
     let characterBudget = MAX_EXTRACTED_CHARS;
     for (let pageNumber = 1; pageNumber <= pageCount; pageNumber++) {
       const page = await document.getPage(pageNumber);
       const viewport = page.getViewport({ scale: 1 });
       const content = await page.getTextContent();
       const lines = parsePdfLineItems(content.items);
-      if (!lines.length) continue;
+      if (!lines.length) {
+        scannedPages += 1;
+        continue;
+      }
       const fontSizes = lines.map((line) => line.size).sort((a, b) => a - b);
       const medianSize = fontSizes[Math.floor(fontSizes.length / 2)] || 10;
       const text = lines
@@ -136,6 +197,7 @@ async function extractPdf(buffer) {
     return {
       text: pageSummaries.join("\n\n"),
       pages: document.numPages,
+      scannedPages,
       status: pageSummaries.length ? "text-ready" : "unsupported",
     };
   } finally {
@@ -190,13 +252,25 @@ export async function extractAsset(buffer, asset) {
   if (extension === "pdf" || asset.media_type === "application/pdf") {
     try {
       const result = await extractPdf(buffer);
-      if (!result.text) return { text: "", status: "unsupported" };
+      if (!result.text) return await runOCR(buffer, asset);
+      const scanNote =
+        result.scannedPages > 0 ? await runOCR(buffer, asset) : null;
+      if (scanNote?.text) return scanNote;
       const templateNote =
         asset.role === "template"
-          ? `[قالب PDF متنی؛ عنوان‌های دارای قلم بزرگ، ترتیب خطوط و اندازه صفحه تخمین زده شده‌اند. جایگاه‌یابی دقیق، عناصر گرافیکی و صفحات اسکن‌شده ممکن است استخراج نشده باشند. ${result.pages > 30 ? `فقط ۳۰ صفحه از ${result.pages} صفحه پردازش شده است.` : ""}]\n`
+          ? "[قالب PDF متنی؛ عنوان‌های دارای قلم بزرگ، ترتیب خطوط و اندازه صفحه تخمین زده شده‌اند. جایگاه‌یابی دقیق، عناصر گرافیکی و صفحات اسکن‌شده ممکن است استخراج نشده باشند.]\n"
           : "";
+      const pageLimitNote =
+        result.pages > MAX_PDF_PAGES
+          ? `[فقط ${MAX_PDF_PAGES} صفحهٔ نخست از ${result.pages} صفحه پردازش شده است.]\\n`
+          : "";
+      const scannedPageNote = scanNote
+        ? `[توجه: ${scanNote.status === "ocr-unavailable" ? "سرویس OCR فعال نیست" : "بخشی از صفحات اسکن‌شده با OCR خوانده نشد"}؛ ${result.scannedPages} صفحه فاقد لایهٔ متن است.]\n`
+        : "";
       return {
-        text: truncate(templateNote + result.text),
+        text: truncate(
+          templateNote + pageLimitNote + scannedPageNote + result.text,
+        ),
         status: asset.role === "template" ? "template-ready" : "text-ready",
       };
     } catch (error) {
@@ -204,15 +278,17 @@ export async function extractAsset(buffer, asset) {
         "PDF text extraction failed:",
         error?.message || "unknown error",
       );
-      return { text: "", status: "failed" };
+      return await runOCR(buffer, asset);
     }
   }
   if (
-    asset.role === "template" &&
-    (["png", "jpg", "jpeg"].includes(extension) ||
-      ["image/png", "image/jpeg"].includes(asset.media_type))
-  )
-    return { text: "", status: "vision-ready" };
+    ["png", "jpg", "jpeg"].includes(extension) ||
+    ["image/png", "image/jpeg"].includes(asset.media_type)
+  ) {
+    if (!["image/png", "image/jpeg"].includes(asset.media_type))
+      return { text: "", status: "unsupported" };
+    return await runOCR(buffer, asset);
+  }
   if (
     ["html", "htm"].includes(extension) ||
     ["text/html", "application/xhtml+xml"].includes(asset.media_type)

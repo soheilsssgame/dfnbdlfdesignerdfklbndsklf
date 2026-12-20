@@ -4,9 +4,9 @@ import { Document, ImageRun, Packer, Paragraph } from "docx";
 import { createWordDocument } from "../src/wordExport.js";
 import { extractAsset, extractDocxImages } from "../server/file-extract.mjs";
 
-function makeTextPdf() {
-  const stream =
-    "BT /F1 20 Tf 72 720 Td (Template Heading) Tj 0 -32 Td /F1 11 Tf (Paragraph text) Tj ET";
+function makeTextPdf(
+  stream = "BT /F1 20 Tf 72 720 Td (Template Heading) Tj 0 -32 Td /F1 11 Tf (Paragraph text) Tj ET",
+) {
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
@@ -103,12 +103,68 @@ test("HTML templates retain visible structure but discard active script/style co
   assert.doesNotMatch(result.text, /secret/);
 });
 
-test("image templates are routed through optional vision analysis", async () => {
-  const result = await extractAsset(Buffer.from("image"), {
-    original_name: "reference.png",
-    media_type: "image/png",
-    role: "template",
+test("scanned PDFs and images report when the OCR sidecar is not configured", async () => {
+  const textPdf = await extractAsset(makeTextPdf(), {
+    original_name: "text.pdf",
+    media_type: "application/pdf",
+    role: "reference",
   });
-  assert.equal(result.status, "vision-ready");
-  assert.equal(result.text, "");
+  assert.equal(textPdf.status, "text-ready");
+  assert.match(textPdf.text, /Template Heading/);
+  const scannedPdf = await extractAsset(makeTextPdf(""), {
+    original_name: "scan.pdf",
+    media_type: "application/pdf",
+    role: "reference",
+  });
+  assert.equal(scannedPdf.status, "ocr-unavailable");
+
+  const image = await extractAsset(Buffer.from("image"), {
+    original_name: "scan.png",
+    media_type: "image/png",
+    role: "reference",
+  });
+  assert.equal(image.status, "ocr-unavailable");
+  assert.equal(image.text, "");
+});
+
+test("OCR sidecar output is saved with an explicit accuracy caveat", async () => {
+  const previousUrl = process.env.OCR_SERVICE_URL;
+  const previousToken = process.env.OCR_SHARED_TOKEN;
+  const previousFetch = globalThis.fetch;
+  process.env.OCR_SERVICE_URL = "http://ocr.internal/";
+  process.env.OCR_SHARED_TOKEN = "test-secret";
+  let request;
+  globalThis.fetch = async (url, options) => {
+    request = { url, options };
+    return new Response(
+      JSON.stringify({ text: "متن فارسی آزمایشی", pages: 2, truncated: false }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    );
+  };
+  try {
+    const result = await extractAsset(Buffer.from("image bytes"), {
+      original_name: "scan.png",
+      media_type: "image/png",
+      role: "content",
+    });
+    assert.equal(result.status, "text-ready");
+    assert.match(result.text, /متن فارسی آزمایشی/);
+    assert.match(result.text, /خطای بازشناسی ممکن است وجود داشته باشد/);
+    assert.equal(request.url, "http://ocr.internal/v1/ocr");
+    assert.equal(request.options.headers.authorization, "Bearer test-secret");
+    assert.ok(request.options.body instanceof FormData);
+    const scannedPdf = await extractAsset(makeTextPdf(""), {
+      original_name: "scan.pdf",
+      media_type: "application/pdf",
+      role: "content",
+    });
+    assert.equal(scannedPdf.status, "text-ready");
+    assert.match(scannedPdf.text, /متن فارسی آزمایشی/);
+  } finally {
+    globalThis.fetch = previousFetch;
+    if (previousUrl === undefined) delete process.env.OCR_SERVICE_URL;
+    else process.env.OCR_SERVICE_URL = previousUrl;
+    if (previousToken === undefined) delete process.env.OCR_SHARED_TOKEN;
+    else process.env.OCR_SHARED_TOKEN = previousToken;
+  }
 });

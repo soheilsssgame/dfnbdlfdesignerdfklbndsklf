@@ -498,6 +498,8 @@ function App() {
             "vision-ready": aiStatus.visionEnabled
               ? "تصویر ذخیره شد و برای تحلیل بصری به مدل ارسال می‌شود."
               : "تصویر ذخیره شد؛ برای اینکه مدل آن را ببیند، مدیر باید تحلیل تصویری را در سرور فعال کند.",
+            "ocr-unavailable":
+              "فایل ذخیره شد؛ سرویس OCR اسناد اسکن‌شده پیکربندی یا فعال نیست.",
             unsupported:
               "فایل ذخیره شد، اما متن یا layout از این قالب استخراج نمی‌شود.",
             failed: "فایل ذخیره شد، اما استخراج ساختار آن شکست خورد.",
@@ -1514,11 +1516,13 @@ function ChatPage({
                             ? aiStatus.visionEnabled
                               ? "آمادهٔ تحلیل تصویری مدل"
                               : "ذخیره‌شده؛ تحلیل تصویری خاموش"
-                            : file.processingStatus === "unsupported"
-                              ? "متن/چیدمان قابل استخراج نیست"
-                              : file.processingStatus === "failed"
-                                ? "استخراج ناموفق"
-                                : "در انتظار پردازش"}
+                            : file.processingStatus === "ocr-unavailable"
+                              ? "OCR اسناد اسکن‌شده فعال نیست"
+                              : file.processingStatus === "unsupported"
+                                ? "متن/چیدمان قابل استخراج نیست"
+                                : file.processingStatus === "failed"
+                                  ? "استخراج ناموفق"
+                                  : "در انتظار پردازش"}
                     </small>
                   </span>
                   <button
