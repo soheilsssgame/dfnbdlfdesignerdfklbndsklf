@@ -231,7 +231,12 @@ function resumeSections(content) {
   return { name, role, contact, sections };
 }
 
-function buildTemplateResumeHtml(project, profile, fonts = {}) {
+function buildTemplateResumeHtml(
+  project,
+  profile,
+  fonts = {},
+  templateCover = "",
+) {
   const parsed = resumeSections(project.content);
   const embeddedFonts =
     [
@@ -306,10 +311,20 @@ function buildTemplateResumeHtml(project, profile, fonts = {}) {
   const columns = `${Math.round(profile.sidebarRatio * 100)}% ${100 - Math.round(profile.sidebarRatio * 100)}%`;
   const sidebar = `<aside class="resume-sidebar"><div class="resume-avatar"><i></i></div><h1>${escapeHtml(parsed.name)}</h1><p class="resume-role">${escapeHtml(parsed.role)}</p><section class="resume-side-section"><h2>اطلاعات تماس</h2>${contact.map((item) => `<p class="resume-contact"><b>${escapeHtml(item.label)}</b><span>${escapeHtml(item.value)}</span></p>`).join("")}</section>${sideMarkup}</aside>`;
   const main = `<main class="resume-main">${mainMarkup}</main>`;
-  return `<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(project.docTitle || parsed.name)}</title><style>${embeddedFonts}@page{size:A4;margin:0}*{box-sizing:border-box}html,body{margin:0;direction:rtl;font-family:${profile.font === "Vazirmatn" ? '"Vazirmatn Variable",Vazirmatn' : `"${profile.font}"`},Tahoma,Arial,sans-serif;color:#343A36}body{max-width:210mm;margin:24px auto;background:#eef1ef;line-height:1.85}.template-resume{display:grid;grid-template-columns:${columns};direction:${leftSidebar ? "ltr" : "rtl"};width:210mm;min-height:297mm;background:#fff;box-shadow:0 8px 30px #1d332622}.resume-sidebar{background:${profile.background};color:${profile.primary};padding:16mm 9mm 14mm;direction:rtl}.resume-main{background:#fff;padding:15mm 11mm 18mm;direction:rtl}.resume-avatar{width:31mm;height:31mm;border-radius:50%;margin:0 auto 9mm;background:#e8f0e8;border:2px solid #fff;position:relative}.resume-avatar:before{content:"";position:absolute;top:21%;left:36%;width:28%;height:28%;border-radius:50%;background:#a8bfb0}.resume-avatar:after{content:"";position:absolute;left:22%;bottom:10%;width:56%;height:35%;border-radius:55% 55% 18% 18%;background:#a8bfb0}.resume-sidebar h1{text-align:center;font-size:21pt;line-height:1.4;margin:0;color:${profile.primary}}.resume-role{text-align:center;color:${profile.accent};font-size:10pt;margin:4mm 0 10mm}.resume-side-section{margin-top:8mm}.resume-side-section h2,.resume-section h2{font-size:14pt;line-height:1.4;margin:0 0 3mm;padding-bottom:2mm;color:${profile.primary};border-bottom:1px solid #a8bfb0}.resume-side-section ul{list-style:none;margin:0;padding:0}.resume-side-section li{font-size:10pt;margin:0 0 1mm}.skill-rule{display:block;width:65%;height:1.5mm;background:${profile.accent};margin:1mm 0 3mm 0;border-radius:2px}.resume-contact{font-size:9pt;margin:2mm 0;display:flex;gap:2mm;justify-content:space-between}.resume-contact b{white-space:nowrap}.resume-section{margin-bottom:6mm}.resume-section h2{border-color:#d4ddd7;margin:0 0 2mm}.resume-main p{font-size:10pt;margin:1mm 0 2mm;line-height:1.75}.resume-main ul{margin:1mm 0 3mm;padding-right:6mm}.resume-main li{margin:1mm 0;font-size:10pt}.resume-timeline{display:flex;justify-content:space-between;gap:5mm;align-items:flex-start;margin:2mm 0;color:${profile.primary};font-size:10pt}.resume-timeline time{color:${profile.accent};white-space:nowrap;font-size:9pt}.resume-section a{color:${profile.accent}}@media print{body{max-width:none;margin:0;background:white}.template-resume{box-shadow:none;width:210mm;min-height:297mm;-webkit-print-color-adjust:exact;print-color-adjust:exact;break-inside:avoid}.resume-sidebar,.resume-main{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style></head><body><div class="template-resume">${sidebar}${main}</div></body></html>`;
+  const coverSource = safeLogoSource(templateCover);
+  const coverMarkup = coverSource
+    ? `<img src="${coverSource}" alt="جلد بازطراحی‌شده از قالب مرجع" style="display:block;width:210mm;height:297mm;object-fit:contain;margin:0 auto 8mm;page-break-after:always">`
+    : "";
+  return `<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(project.docTitle || parsed.name)}</title><style>${embeddedFonts}@page{size:A4;margin:0}*{box-sizing:border-box}html,body{margin:0;direction:rtl;font-family:${profile.font === "Vazirmatn" ? '"Vazirmatn Variable",Vazirmatn' : `"${profile.font}"`},Tahoma,Arial,sans-serif;color:#343A36}body{max-width:210mm;margin:24px auto;background:#eef1ef;line-height:1.85}.template-resume{display:grid;grid-template-columns:${columns};direction:${leftSidebar ? "ltr" : "rtl"};width:210mm;min-height:297mm;background:#fff;box-shadow:0 8px 30px #1d332622}.resume-sidebar{background:${profile.background};color:${profile.primary};padding:16mm 9mm 14mm;direction:rtl}.resume-main{background:#fff;padding:15mm 11mm 18mm;direction:rtl}.resume-avatar{width:31mm;height:31mm;border-radius:50%;margin:0 auto 9mm;background:#e8f0e8;border:2px solid #fff;position:relative}.resume-avatar:before{content:"";position:absolute;top:21%;left:36%;width:28%;height:28%;border-radius:50%;background:#a8bfb0}.resume-avatar:after{content:"";position:absolute;left:22%;bottom:10%;width:56%;height:35%;border-radius:55% 55% 18% 18%;background:#a8bfb0}.resume-sidebar h1{text-align:center;font-size:21pt;line-height:1.4;margin:0;color:${profile.primary}}.resume-role{text-align:center;color:${profile.accent};font-size:10pt;margin:4mm 0 10mm}.resume-side-section{margin-top:8mm}.resume-side-section h2,.resume-section h2{font-size:14pt;line-height:1.4;margin:0 0 3mm;padding-bottom:2mm;color:${profile.primary};border-bottom:1px solid #a8bfb0}.resume-side-section ul{list-style:none;margin:0;padding:0}.resume-side-section li{font-size:10pt;margin:0 0 1mm}.skill-rule{display:block;width:65%;height:1.5mm;background:${profile.accent};margin:1mm 0 3mm 0;border-radius:2px}.resume-contact{font-size:9pt;margin:2mm 0;display:flex;gap:2mm;justify-content:space-between}.resume-contact b{white-space:nowrap}.resume-section{margin-bottom:6mm}.resume-section h2{border-color:#d4ddd7;margin:0 0 2mm}.resume-main p{font-size:10pt;margin:1mm 0 2mm;line-height:1.75}.resume-main ul{margin:1mm 0 3mm;padding-right:6mm}.resume-main li{margin:1mm 0;font-size:10pt}.resume-timeline{display:flex;justify-content:space-between;gap:5mm;align-items:flex-start;margin:2mm 0;color:${profile.primary};font-size:10pt}.resume-timeline time{color:${profile.accent};white-space:nowrap;font-size:9pt}.resume-section a{color:${profile.accent}}@media print{body{max-width:none;margin:0;background:white}.template-resume{box-shadow:none;width:210mm;min-height:297mm;-webkit-print-color-adjust:exact;print-color-adjust:exact;break-inside:avoid}.resume-sidebar,.resume-main{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style></head><body>${coverMarkup}<div class="template-resume">${sidebar}${main}</div></body></html>`;
 }
 
-export function buildBrandedHtml(project, brand = {}, logo = "", fonts = {}) {
+export function buildBrandedHtml(
+  project,
+  brand = {},
+  logo = "",
+  fonts = {},
+  templateCover = "",
+) {
   const templateProfile = templateResumeProfile(project, brand);
   const visualTemplate = project.references
     ?.find((item) => item.role === "template" && item.extractedText)
@@ -346,7 +361,12 @@ export function buildBrandedHtml(project, brand = {}, logo = "", fonts = {}) {
     `${project.docTitle || ""}\n${project.content || ""}`,
   );
   if (templateProfile && isResumeContent)
-    return buildTemplateResumeHtml(project, templateProfile, fonts);
+    return buildTemplateResumeHtml(
+      project,
+      templateProfile,
+      fonts,
+      templateCover,
+    );
   const tokens = brandTokens(brand);
   const title = escapeHtml(
     project.docTitle || project.title || "سند طراحی‌شده",
@@ -355,6 +375,10 @@ export function buildBrandedHtml(project, brand = {}, logo = "", fonts = {}) {
   const brandName = escapeHtml(brand.name || "");
   const tagline = escapeHtml(brand.tagline || "");
   const logoSource = safeLogoSource(logo);
+  const coverSource = safeLogoSource(templateCover);
+  const coverMarkup = coverSource
+    ? `<img class="reference-cover" src="${coverSource}" alt="جلد بازطراحی‌شده از قالب مرجع" style="display:block;width:210mm;height:297mm;object-fit:contain;margin:0 auto 6mm;break-after:page">`
+    : "";
   const fontFace = (source, unicodeRange) =>
     /^data:font\/woff2;base64,[A-Za-z0-9+/=]+$/.test(source || "")
       ? `@font-face{font-family:'Vazirmatn Variable';src:url('${source}') format('woff2');font-weight:100 900;font-style:normal;font-display:swap;unicode-range:${unicodeRange}}`
@@ -387,7 +411,7 @@ h2,h3,h4{color:var(--brand-primary);line-height:1.7;margin:22px 0 8px;break-afte
 @media print{body{max-width:none;margin:0;padding:0;font-size:11pt;-webkit-print-color-adjust:exact;print-color-adjust:exact}.brand-identity,h1,h2,h3,h4,table{break-inside:avoid}a{color:inherit}}
 </style>
 </head>
-<body>${identity}<main><h1>${title}</h1>${subtitle ? `<p class="subtitle">${subtitle}</p>` : ""}${renderMarkdownHtml(project.content || "")}</main></body>
+<body>${coverMarkup}${identity}<main><h1>${title}</h1>${subtitle ? `<p class="subtitle">${subtitle}</p>` : ""}${renderMarkdownHtml(project.content || "")}</main></body>
 </html>`;
 }
 

@@ -201,9 +201,20 @@ test("scanned images and PDF pages use bundled English and Persian OCR without a
   const imageResult = await extractAsset(imageBytes, {
     original_name: "canva-sample.png",
     media_type: "image/png",
-    role: "reference",
+    role: "template",
   });
-  assert.equal(imageResult.status, "text-ready");
+  assert.equal(imageResult.status, "template-ready");
+  const imageLayoutMatch = imageResult.text.match(
+    /\[rolenegar-template-layout:([A-Za-z0-9+/=]+)\]/,
+  );
+  assert.ok(
+    imageLayoutMatch,
+    "Image OCR should preserve recognized word geometry",
+  );
+  const imageLayout = JSON.parse(
+    Buffer.from(imageLayoutMatch[1], "base64").toString(),
+  );
+  assert.ok(imageLayout.pages[0].blocks.length > 0);
   assert.match(imageResult.text, /CANVA SAMPLE/);
   assert.match(imageResult.text, /PROFILE CONTACT/);
   assert.match(imageResult.text, /بازبینی انسانی/);
@@ -269,6 +280,16 @@ test("PDF reference palette and columns reach the actual editable Word exporter"
   assert.equal(profile.accent, "#00A038");
   assert.equal(profile.sidebarSide, "right");
   assert.equal(profile.sidebarRatio, 0.36);
+  const layoutMatch = template.text.match(
+    /\[rolenegar-template-layout:([A-Za-z0-9+/=]+)\]/,
+  );
+  assert.ok(
+    layoutMatch,
+    "Template extraction should retain page text geometry",
+  );
+  const layout = JSON.parse(Buffer.from(layoutMatch[1], "base64").toString());
+  assert.ok(layout.pages[0].blocks.length > 0);
+  assert.ok(layout.pages[0].blocks[0].width > 0);
 
   const document = await createWordDocument(
     {

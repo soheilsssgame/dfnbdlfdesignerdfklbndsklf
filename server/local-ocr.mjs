@@ -31,9 +31,64 @@ async function getWorker(language) {
   return pending;
 }
 
+function layoutFromTsv(tsv) {
+  if (typeof tsv !== "string") return [];
+  const rows = tsv.trim().split(/\r?\n/);
+  if (rows.length < 2) return [];
+  const grouped = new Map();
+  for (const row of rows.slice(1)) {
+    const columns = row.split("\t");
+    if (columns.length < 12 || Number(columns[0]) !== 5) continue;
+    const text = columns.slice(11).join("\t").trim();
+    const confidence = Number(columns[10]);
+    const left = Number(columns[6]);
+    const top = Number(columns[7]);
+    const width = Number(columns[8]);
+    const height = Number(columns[9]);
+    if (
+      !text ||
+      !Number.isFinite(left + top + width + height) ||
+      width < 1 ||
+      height < 1
+    )
+      continue;
+    const key = columns.slice(1, 5).join(":");
+    const block = grouped.get(key) || {
+      text: [],
+      x: left,
+      y: top,
+      right: left + width,
+      bottom: top + height,
+      confidence: [],
+    };
+    block.text.push(text);
+    block.x = Math.min(block.x, left);
+    block.y = Math.min(block.y, top);
+    block.right = Math.max(block.right, left + width);
+    block.bottom = Math.max(block.bottom, top + height);
+    if (Number.isFinite(confidence)) block.confidence.push(confidence);
+    grouped.set(key, block);
+  }
+  return [...grouped.values()]
+    .map((block) => ({
+      text: block.text.join(" ").slice(0, 100),
+      x: block.x,
+      y: block.y,
+      width: block.right - block.x,
+      height: block.bottom - block.y,
+      confidence: block.confidence.length
+        ? Math.round(
+            block.confidence.reduce((sum, value) => sum + value, 0) /
+              block.confidence.length,
+          )
+        : 0,
+    }))
+    .slice(0, 100);
+}
+
 async function recognizeWithLanguage(image, language) {
   const worker = await getWorker(language);
-  return worker.recognize(image);
+  return worker.recognize(image, {}, { blocks: true });
 }
 
 async function recognizeBest(image) {
@@ -41,10 +96,32 @@ async function recognizeBest(image) {
   for (const language of LANGUAGES) {
     try {
       const { data } = await recognizeWithLanguage(image, language);
+      const words = (data.blocks || []).flatMap((block) =>
+        (block.paragraphs || []).flatMap((paragraph) =>
+          (paragraph.lines || []).flatMap((line) => line.words || []),
+        ),
+      );
+      const blocks = words
+        .map((word) => ({
+          text: String(word.text || "").trim(),
+          x: Number(word.bbox?.x0 || 0),
+          y: Number(word.bbox?.y0 || 0),
+          width: Math.max(
+            0,
+            Number(word.bbox?.x1 || 0) - Number(word.bbox?.x0 || 0),
+          ),
+          height: Math.max(
+            0,
+            Number(word.bbox?.y1 || 0) - Number(word.bbox?.y0 || 0),
+          ),
+          confidence: Number(word.confidence || 0),
+        }))
+        .filter((word) => word.text && word.width > 0 && word.height > 0);
       candidates.push({
         language,
         text: data.text.trim(),
         confidence: data.confidence,
+        blocks: blocks.length ? blocks : layoutFromTsv(data.tsv),
       });
     } catch (error) {
       console.error(
@@ -54,7 +131,7 @@ async function recognizeBest(image) {
     }
   }
   candidates.sort((a, b) => b.confidence - a.confidence);
-  return candidates[0] || { language: "", text: "", confidence: 0 };
+  return candidates[0] || { language: "", text: "", confidence: 0, blocks: [] };
 }
 
 async function normalizeImage(buffer) {
@@ -67,12 +144,24 @@ async function normalizeImage(buffer) {
   context.imageSmoothingEnabled = true;
   context.imageSmoothingQuality = "high";
   context.drawImage(image, 0, 0, width, height);
-  return canvas.toBuffer("image/png");
+  return { buffer: canvas.toBuffer("image/png"), width, height };
 }
 
 async function recognizeImage(buffer) {
   const normalized = await normalizeImage(buffer);
-  return recognizeBest(normalized);
+  const result = await recognizeBest(normalized.buffer);
+  return {
+    ...result,
+    pages: 1,
+    layout: [
+      {
+        page: 1,
+        width: normalized.width,
+        height: normalized.height,
+        blocks: result.blocks || [],
+      },
+    ],
+  };
 }
 
 async function recognizePdf(buffer, requestedPages) {
@@ -91,6 +180,7 @@ async function recognizePdf(buffer, requestedPages) {
         )
       : Array.from({ length: pageCount }, (_, index) => index + 1);
     const pages = [];
+    const layout = [];
     let weightedConfidence = 0;
     let recognizedCharacters = 0;
     for (const pageNumber of pageNumbers) {
@@ -109,6 +199,12 @@ async function recognizePdf(buffer, requestedPages) {
       const canvasContext = canvas.getContext("2d");
       await page.render({ canvas, canvasContext, viewport }).promise;
       const pageResult = await recognizeBest(canvas.toBuffer("image/png"));
+      layout.push({
+        page: pageNumber,
+        width: canvas.width,
+        height: canvas.height,
+        blocks: pageResult.blocks || [],
+      });
       if (!pageResult.text) continue;
       pages.push(`[صفحه ${pageNumber}]\n${pageResult.text}`);
       weightedConfidence += pageResult.confidence * pageResult.text.length;
@@ -117,6 +213,7 @@ async function recognizePdf(buffer, requestedPages) {
     return {
       text: pages.join("\n\n"),
       pages: pageNumbers.length,
+      layout,
       pageLimitApplied: document.numPages > PAGE_LIMIT,
       confidence: recognizedCharacters
         ? Math.round(weightedConfidence / recognizedCharacters)

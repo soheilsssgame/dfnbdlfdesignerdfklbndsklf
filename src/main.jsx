@@ -766,12 +766,15 @@ function App() {
         };
       }
       const logoData = await getLogoDataUrl(active);
+      const activeDesign = active.design || defaultDesign;
+      const templateCover = await getTemplateCoverImage(active, activeDesign);
       const doc = await createWordDocument(
         active,
         logoData,
         active.logoName || "",
-        active.design || defaultDesign,
+        activeDesign,
         templateProfile,
+        templateCover,
       );
       const blob = await Packer.toBlob(doc);
       downloadBlob(blob, `${safeName(active.docTitle)}.docx`);
@@ -781,9 +784,11 @@ function App() {
           ? "قالب رزومه با چیدمان دو‌ستونه و رنگ‌های هویت همین گفتگو اعمال شد؛ برای تطبیق دقیق‌تر، قالب را پس از به‌روزرسانی دوباره بارگذاری کن."
           : resumeLayout
             ? "فایل Word با رنگ‌ها و ستون‌بندی استخراج‌شده از قالب مرجع آماده شد؛ متن و اجزای سند قابل ویرایش‌اند."
-            : templateProfile
-              ? "رنگ‌های استخراج‌شده از قالب مرجع در سبک سند Word اعمال شد؛ متن و اجزای سند قابل ویرایش‌اند."
-              : "فایل Word قابل ویرایش آماده شد.",
+            : templateCover
+              ? "صفحهٔ جلد با تصویر و اجزای گرافیکی قالب ساخته شد؛ متن محتوای سند در صفحات بعد قابل‌ویرایش است."
+              : templateProfile
+                ? "رنگ‌های استخراج‌شده از قالب مرجع در سبک سند Word اعمال شد؛ متن و اجزای سند قابل ویرایش‌اند."
+                : "فایل Word قابل ویرایش آماده شد.",
       );
       setShowExport(false);
     } catch (e) {
@@ -801,11 +806,14 @@ function App() {
   const exportHtml = async () => {
     try {
       const logoData = await getLogoDataUrl(active);
+      const activeDesign = active.design || defaultDesign;
+      const templateCover = await getTemplateCoverImage(active, activeDesign);
       const html = buildBrandedHtml(
         active,
-        active.design || defaultDesign,
+        activeDesign,
         logoData,
         embeddedFonts,
+        templateCover,
       );
       downloadBlob(
         new Blob([html], { type: "text/html;charset=utf-8" }),
@@ -825,11 +833,14 @@ function App() {
     }
     try {
       const logoData = await getLogoDataUrl(active);
+      const activeDesign = active.design || defaultDesign;
+      const templateCover = await getTemplateCoverImage(active, activeDesign);
       const html = buildBrandedHtml(
         active,
-        active.design || defaultDesign,
+        activeDesign,
         logoData,
         embeddedFonts,
+        templateCover,
       );
       printWindow.addEventListener(
         "load",
@@ -2263,6 +2274,66 @@ function safeName(text) {
       .replace(/\s+/g, "-") || "document"
   );
 }
+function parseTemplateLayout(extractedText = "") {
+  const marker = extractedText.match(
+    /\[rolenegar-template-layout:([A-Za-z0-9+/=]+)\]/,
+  );
+  if (!marker) return null;
+  try {
+    const bytes = Uint8Array.from(atob(marker[1]), (character) =>
+      character.charCodeAt(0),
+    );
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    return null;
+  }
+}
+
+async function getTemplateCoverImage(project, brand = {}) {
+  const template = project?.references?.find(
+    (asset) => asset.role === "template" && asset.id,
+  );
+  if (!template) return "";
+  let url = "";
+  if (template.type === "application/pdf")
+    url = `/api/assets/${template.id}/preview?page=1`;
+  else if (["image/png", "image/jpeg"].includes(template.type))
+    url = `/api/assets/${template.id}/content`;
+  if (!url) return "";
+  const response = await fetch(url, { credentials: "same-origin" });
+  if (!response.ok) return "";
+  const imageDataUrl = await blobToDataUrl(await response.blob());
+  const layout = parseTemplateLayout(template.extractedText);
+  if (!layout?.pages?.[0]?.blocks?.length) return "";
+  const { composeTemplateCover } = await import("./templateCover.js");
+  const loadImage = (source) =>
+    new Promise((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = reject;
+      image.src = source;
+    });
+  return composeTemplateCover({
+    imageDataUrl,
+    layout,
+    title: project.docTitle || project.title || "",
+    subtitle: brand.tagline || "",
+    summary: String(project.content || "")
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .find((line) => line && !/^(?:#{1,6}\s|[-*]\s|\|)/.test(line))
+      ?.slice(0, 220),
+    brand: brandTokens(brand),
+    createCanvas: (width, height) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      return canvas;
+    },
+    loadImage,
+  });
+}
+
 async function getLogoDataUrl(project) {
   if (!project?.logo) return "";
   if (/^data:image\/(?:png|jpeg);base64,/.test(project.logo))

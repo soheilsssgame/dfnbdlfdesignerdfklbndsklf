@@ -8,6 +8,7 @@ import { Pool } from "pg";
 import * as oidc from "openid-client";
 import { extractAsset, extractDocxImages } from "./server/file-extract.mjs";
 import { parseModelResponse } from "./server/model-output.mjs";
+import { renderPdfTemplatePage } from "./server/pdf-style.mjs";
 import {
   S3Client,
   HeadBucketCommand,
@@ -935,6 +936,40 @@ async function handle(req, res) {
         processingStatus: "pending",
       },
     });
+  }
+  const assetPreviewMatch = path.match(
+    /^\/api\/assets\/([0-9a-f-]{36})\/preview$/i,
+  );
+  if (assetPreviewMatch && method === "GET") {
+    const session = await requireSession(req, res);
+    if (!session) return;
+    const asset = await getAsset(session.workspace_id, assetPreviewMatch[1]);
+    if (!asset) return json(res, 404, { error: "فایل پیدا نشد." });
+    if (asset.role !== "template" || asset.media_type !== "application/pdf")
+      return json(res, 415, {
+        error: "پیش‌نمایش فقط برای قالب PDF در دسترس است.",
+      });
+    if (!s3)
+      return json(res, 503, { error: "ذخیره‌سازی سازمانی در دسترس نیست." });
+    const pageNumber = Number(url.searchParams.get("page") || 1);
+    if (!Number.isInteger(pageNumber) || pageNumber < 1 || pageNumber > 3)
+      return json(res, 400, {
+        error: "فقط صفحات ۱ تا ۳ قابل پیش‌نمایش هستند.",
+      });
+    const object = await s3.send(
+      new GetObjectCommand({ Bucket: bucket, Key: asset.object_key }),
+    );
+    const source = Buffer.from(await object.Body.transformToByteArray());
+    const preview = await renderPdfTemplatePage(source, pageNumber);
+    res.writeHead(200, {
+      "content-type": "image/png",
+      "content-length": String(preview.buffer.length),
+      "cache-control": "private, no-store",
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "default-src 'none'; sandbox",
+      "referrer-policy": "no-referrer",
+    });
+    return res.end(preview.buffer);
   }
   const assetMatch = path.match(
     /^\/api\/assets\/([0-9a-f-]{36})(?:\/content)?$/i,

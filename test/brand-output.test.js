@@ -105,6 +105,21 @@ test("non-resume HTML inherits the extracted template palette and embeds uploade
   assert.match(html, /--brand-font:"فونت آزمایشی"/);
 });
 
+test("designed HTML places the composed template cover before editable content", () => {
+  const cover = "data:image/png;base64,aGVsbG8=";
+  const html = buildBrandedHtml(
+    { docTitle: "پروپوزال", content: "# خلاصه\\nمتن" },
+    {},
+    "",
+    {},
+    cover,
+  );
+  assert.match(html, /class="reference-cover"/);
+  assert.match(html, /data:image\/png;base64,aGVsbG8=/);
+  assert.match(html, /break-after:page/);
+  assert.ok(html.indexOf("reference-cover") < html.indexOf("<main>"));
+});
+
 test("unsafe identity values fall back and TXT retains brand text", () => {
   const tokens = brandTokens({
     font: "<script>",

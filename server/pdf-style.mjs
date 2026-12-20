@@ -145,6 +145,44 @@ function paletteFromPixels(data, width, height) {
   };
 }
 
+export async function renderPdfTemplatePage(
+  buffer,
+  pageNumber = 1,
+  maxWidth = 1500,
+) {
+  const loadingTask = getDocument({
+    data: new Uint8Array(buffer),
+    useSystemFonts: true,
+    isEvalSupported: false,
+    verbosity: 0,
+  });
+  try {
+    const document = await loadingTask.promise;
+    if (!document.numPages || pageNumber < 1 || pageNumber > document.numPages)
+      throw new Error("Template page is out of range.");
+    const page = await document.getPage(pageNumber);
+    const original = page.getViewport({ scale: 1 });
+    const scale = Math.min(2, maxWidth / original.width);
+    const viewport = page.getViewport({ scale });
+    const canvas = createCanvas(
+      Math.ceil(viewport.width),
+      Math.ceil(viewport.height),
+    );
+    await page.render({
+      canvas,
+      canvasContext: canvas.getContext("2d"),
+      viewport,
+    }).promise;
+    return {
+      buffer: canvas.toBuffer("image/png"),
+      width: canvas.width,
+      height: canvas.height,
+    };
+  } finally {
+    await loadingTask.destroy();
+  }
+}
+
 export async function inferPdfTemplateStyle(buffer) {
   const loadingTask = getDocument({
     data: new Uint8Array(buffer),

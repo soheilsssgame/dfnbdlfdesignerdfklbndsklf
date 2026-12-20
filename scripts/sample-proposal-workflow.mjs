@@ -2,12 +2,15 @@ import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { PDFDocument } from "pdf-lib";
 import { Packer } from "docx";
+import { composeTemplateCover } from "../src/templateCover.js";
 import { buildBrandedHtml } from "../src/documentExport.js";
 import { createWordDocument } from "../src/wordExport.js";
 import { closeLocalOcrWorkers } from "../server/local-ocr.mjs";
 import { extractAsset } from "../server/file-extract.mjs";
+import { renderPdfTemplatePage } from "../server/pdf-style.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const sourcePath = process.argv[2];
@@ -62,6 +65,12 @@ const profile = {
   ...JSON.parse(profileMatch[1]),
   templateText: extracted.text,
 };
+const layoutMatch = extracted.text.match(
+  /\[rolenegar-template-layout:([A-Za-z0-9+/=]+)\]/,
+);
+const layout = layoutMatch
+  ? JSON.parse(Buffer.from(layoutMatch[1], "base64").toString("utf8"))
+  : null;
 
 const content = `# خلاصهٔ اجرایی
 این پیشنهاد، نمونه‌ای آزمایشی برای معرفی «سفارش‌یار» است؛ سامانه‌ای فرضی برای ثبت و پیگیری سفارش‌های فروشگاه. این سند فقط ساختار پیشنهادی و محدودهٔ اولیه را نشان می‌دهد و قیمت یا تعهد اجرایی واقعی ندارد.
@@ -125,7 +134,42 @@ const brand = {
     { id: "surface", value: profile.background },
   ],
 };
-const word = await createWordDocument(project, "", "", brand, profile);
+const preview = layout?.pages?.[0]?.blocks?.length
+  ? await renderPdfTemplatePage(pdfBytes, 1)
+  : null;
+assert.ok(
+  layout?.pages?.[0]?.blocks?.length,
+  "Template OCR layout blocks were not extracted",
+);
+const templateCover = preview
+  ? await composeTemplateCover({
+      imageDataUrl: `data:image/png;base64,${preview.buffer.toString("base64")}`,
+      layout,
+      title: project.docTitle,
+      subtitle: brand.tagline,
+      summary: content
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .find((line) => line && !/^(?:#{1,6}\s|[-*]\s|\|)/.test(line))
+        ?.slice(0, 220),
+      brand: {
+        primary: profile.primary,
+        accent: profile.accent,
+        surface: profile.background,
+      },
+      createCanvas,
+      loadImage,
+    })
+  : "";
+assert.ok(templateCover, "A reference-based cover was not composed");
+const word = await createWordDocument(
+  project,
+  "",
+  "",
+  brand,
+  profile,
+  templateCover,
+);
 const docx = await Packer.toBuffer(word);
 const fontRoot = resolve(
   root,
@@ -141,15 +185,25 @@ const fontData = await Promise.all(
       `data:font/woff2;base64,${(await readFile(resolve(fontRoot, name))).toString("base64")}`,
   ),
 );
-const html = buildBrandedHtml(project, brand, "", {
-  arabic: fontData[0],
-  latin: fontData[1],
-  latinExt: fontData[2],
-});
+const html = buildBrandedHtml(
+  project,
+  brand,
+  "",
+  {
+    arabic: fontData[0],
+    latin: fontData[1],
+    latinExt: fontData[2],
+  },
+  templateCover,
+);
 const outputDirectory = resolve(root, "samples/output");
 await mkdir(outputDirectory, { recursive: true });
 await writeFile(resolve(outputDirectory, "canva-proposal-demo.docx"), docx);
 await writeFile(resolve(outputDirectory, "canva-proposal-demo.html"), html);
+await writeFile(
+  resolve(outputDirectory, "canva-proposal-demo-cover.png"),
+  Buffer.from(templateCover.split(",")[1], "base64"),
+);
 assert.ok(html.includes(profile.primary) && html.includes(profile.accent));
 
 console.log(
@@ -165,9 +219,12 @@ console.log(
       sidebarRatio: profile.sidebarRatio,
     },
     extractedTextCharacters: extracted.text.length,
+    templateLayoutBlocks: layout.pages[0].blocks.length,
     docxBytes: docx.length,
     htmlBytes: Buffer.byteLength(html),
+    templateCoverCreated: Boolean(templateCover),
     outputs: [
+      "samples/output/canva-proposal-demo-cover.png",
       "samples/output/canva-proposal-demo.docx",
       "samples/output/canva-proposal-demo.html",
     ],

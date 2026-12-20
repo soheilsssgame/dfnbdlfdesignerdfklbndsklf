@@ -23,7 +23,17 @@ function formatOcrResult(result, asset) {
   const noteText = notes.length ? ` ${notes.join("؛ ")}.` : "";
   const engine = result.engine || "Tesseract.js 7 محلی";
   const language = result.language ? `، زبان ${result.language}` : "";
-  const prefix = `[متن OCR با ${engine}${language} از ${pages} صفحه استخراج شده است${confidence}؛ نتیجه ممکن است خطا داشته باشد و نیازمند بازبینی انسانی است.${noteText}]\n`;
+  const layout =
+    asset.role === "template" && Array.isArray(result.layout)
+      ? result.layout.slice(0, 2).map((page) => ({
+          page: page.page,
+          width: page.width,
+          height: page.height,
+          blocks: (page.blocks || []).slice(0, 120),
+        }))
+      : null;
+  const layoutMarker = templateLayoutMarker(layout);
+  const prefix = `${layoutMarker}[متن OCR با ${engine}${language} از ${pages} صفحه استخراج شده است${confidence}؛ نتیجه ممکن است خطا داشته باشد و نیازمند بازبینی انسانی است.${noteText}]\n`;
   return {
     text: truncate(prefix + recognized),
     status: asset.role === "template" ? "template-ready" : "text-ready",
@@ -116,6 +126,24 @@ function truncate(text) {
   return String(text).slice(0, MAX_EXTRACTED_CHARS);
 }
 
+function templateLayoutMarker(layout) {
+  const pages = (layout || [])
+    .slice(0, 2)
+    .map((page) => ({
+      page: Number(page.page) || 1,
+      width: Number(page.width) || 0,
+      height: Number(page.height) || 0,
+      blocks: (page.blocks || []).slice(0, 120).map((block) => ({
+        ...block,
+        text: String(block.text || "").slice(0, 100),
+      })),
+    }))
+    .filter((page) => page.width > 0 && page.height > 0 && page.blocks.length);
+  return pages.length
+    ? `[rolenegar-template-layout:${Buffer.from(JSON.stringify({ pages })).toString("base64")}]\n`
+    : "";
+}
+
 function parsePdfLineItems(items) {
   const entries = items
     .slice(0, 5_000)
@@ -167,6 +195,7 @@ async function extractPdf(buffer) {
     document = await loadingTask.promise;
     const pageCount = Math.min(document.numPages, MAX_PDF_PAGES);
     const pageSummaries = [];
+    const layoutPages = [];
     let scannedPages = 0;
     const pagesNeedingOcr = [];
     let characterBudget = MAX_EXTRACTED_CHARS;
@@ -187,6 +216,22 @@ async function extractPdf(buffer) {
         );
       });
       const lines = parsePdfLineItems(content.items);
+      if (pageNumber <= 2) {
+        layoutPages.push({
+          page: pageNumber,
+          width: viewport.width,
+          height: viewport.height,
+          blocks: lines.slice(0, 100).map((line) => ({
+            text: line.text,
+            x: line.x,
+            y: viewport.height - line.y - line.size,
+            width: Math.max(0, line.right - line.x),
+            height: Math.max(1, line.size),
+            fontSize: line.size,
+            confidence: 100,
+          })),
+        });
+      }
       if (!lines.length) {
         scannedPages += 1;
         pagesNeedingOcr.push(pageNumber);
@@ -227,6 +272,7 @@ async function extractPdf(buffer) {
     return {
       text: pageSummaries.join("\n\n"),
       pages: document.numPages,
+      layout: layoutPages,
       scannedPages,
       pagesNeedingOcr: pagesNeedingOcr.length,
       pagesNeedingOcrNumbers: pagesNeedingOcr,
@@ -290,15 +336,22 @@ export async function extractAsset(buffer, asset) {
       const stylePrefix = visualStyle
         ? `[rolenegar-template-style:${JSON.stringify(visualStyle)}]\n`
         : "";
-      const withStyle = (result) =>
-        visualStyle
-          ? { ...result, text: truncate(stylePrefix + result.text) }
-          : result;
+      const withStyle = (result) => {
+        const layoutPrefix = result.text.includes("[rolenegar-template-layout:")
+          ? ""
+          : templateLayoutMarker(result.layout);
+        return {
+          ...result,
+          text: truncate(stylePrefix + layoutPrefix + result.text),
+        };
+      };
       const result = await extractPdf(buffer);
       if (!result.text) return withStyle(await runOCR(buffer, asset));
       const scanNote = result.pagesNeedingOcr
         ? await runOCR(buffer, asset, result.pagesNeedingOcrNumbers)
         : null;
+      const layoutPrefix =
+        asset.role === "template" ? templateLayoutMarker(result.layout) : "";
       const templateNote =
         asset.role === "template"
           ? "[قالب PDF متنی؛ عنوان‌های دارای قلم بزرگ، ترتیب خطوط و اندازه صفحه تخمین زده شده‌اند. جایگاه‌یابی دقیق، عناصر گرافیکی و صفحات اسکن‌شده ممکن است استخراج نشده باشند.]\n"
@@ -317,6 +370,7 @@ export async function extractAsset(buffer, asset) {
       return {
         text: truncate(
           stylePrefix +
+            layoutPrefix +
             templateNote +
             pageLimitNote +
             scannedPageNote +

@@ -402,6 +402,7 @@ export async function createWordDocument(
   logoName = "",
   brand = {},
   templateProfile = null,
+  templateCover = "",
 ) {
   if (
     templateProfile &&
@@ -474,6 +475,51 @@ export async function createWordDocument(
   const docFont =
     requestedFont === "Vazirmatn" ? "Vazirmatn Variable" : requestedFont;
   const children = [];
+  let hasTemplateCover = false;
+  let contentPageStarted = false;
+  const coverMatch = templateCover.match(
+    /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/,
+  );
+  if (coverMatch) {
+    const bytes = Uint8Array.from(atob(coverMatch[1]), (character) =>
+      character.charCodeAt(0),
+    );
+    const sourceWidth = new DataView(
+      bytes.buffer,
+      bytes.byteOffset,
+      bytes.byteLength,
+    ).getUint32(16);
+    const sourceHeight = new DataView(
+      bytes.buffer,
+      bytes.byteOffset,
+      bytes.byteLength,
+    ).getUint32(20);
+    if (sourceWidth && sourceHeight) {
+      const scale = Math.min(600 / sourceWidth, 820 / sourceHeight, 1);
+      children.push(
+        new Paragraph({
+          alignment: AlignmentType.CENTER,
+          spacing: { before: 0, after: 0 },
+          children: [
+            new ImageRun({
+              data: bytes,
+              transformation: {
+                width: Math.round(sourceWidth * scale),
+                height: Math.round(sourceHeight * scale),
+              },
+              type: "png",
+              altText: {
+                title: "جلد طراحی‌شده بر اساس قالب مرجع",
+                description:
+                  "تصویر جلد با حفظ عناصر گرافیکی قالب و جایگزینی نوشته‌ها",
+              },
+            }),
+          ],
+        }),
+      );
+      hasTemplateCover = true;
+    }
+  }
   if (logo) {
     const [meta, b64] = logo.split(",");
     const mime = meta.match(/data:(.*?);/)?.[1] || "image/png";
@@ -507,6 +553,7 @@ export async function createWordDocument(
       new Paragraph({
         alignment: AlignmentType.RIGHT,
         bidirectional: true,
+        pageBreakBefore: hasTemplateCover,
         spacing: { after: 180 },
         children: [
           new ImageRun({
@@ -519,11 +566,13 @@ export async function createWordDocument(
       }),
     );
   }
+  if (logo && hasTemplateCover) contentPageStarted = true;
   if (brand.name || brand.tagline) {
     children.push(
       new Paragraph({
         alignment: AlignmentType.RIGHT,
         bidirectional: true,
+        pageBreakBefore: hasTemplateCover && !contentPageStarted,
         spacing: { after: 180 },
         children: [
           ...(brand.name
@@ -564,10 +613,13 @@ export async function createWordDocument(
       }),
     );
   }
+  if (hasTemplateCover && (brand.name || brand.tagline))
+    contentPageStarted = true;
   children.push(
     new Paragraph({
       alignment: AlignmentType.RIGHT,
       bidirectional: true,
+      pageBreakBefore: hasTemplateCover && !contentPageStarted,
       spacing: { after: 140 },
       children: [
         new TextRun({
