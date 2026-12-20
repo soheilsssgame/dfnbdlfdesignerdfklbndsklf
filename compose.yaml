@@ -55,7 +55,15 @@ services:
     image: chrislusf/seaweedfs:4.58
     restart: unless-stopped
     depends_on: [seaweed-master]
-    command: ["volume", "-ip=seaweed-volume", "-ip.bind=0.0.0.0", "-master=seaweed-master:9333", "-dir=/data", "-port=8080"]
+    command:
+      [
+        "volume",
+        "-ip=seaweed-volume",
+        "-ip.bind=0.0.0.0",
+        "-master=seaweed-master:9333",
+        "-dir=/data",
+        "-port=8080",
+      ]
     volumes:
       - seaweed-volume-data:/data
 
@@ -63,7 +71,14 @@ services:
     image: chrislusf/seaweedfs:4.58
     restart: unless-stopped
     depends_on: [seaweed-master, seaweed-volume]
-    command: ["filer", "-ip=seaweed-filer", "-ip.bind=0.0.0.0", "-master=seaweed-master:9333", "-defaultStoreDir=/data"]
+    command:
+      [
+        "filer",
+        "-ip=seaweed-filer",
+        "-ip.bind=0.0.0.0",
+        "-master=seaweed-master:9333",
+        "-defaultStoreDir=/data",
+      ]
     volumes:
       - seaweed-filer-data:/data
 
@@ -87,14 +102,20 @@ services:
       OCR_SHARED_TOKEN: ${OCR_SHARED_TOKEN:-}
       OCR_DEVICE: cpu
       HOME: /models
-      PADDLE_PDX_MODEL_SOURCE: BOS
+      PADDLE_PDX_MODEL_SOURCE: bos
     ports:
       - "127.0.0.1:8790:8790"
     volumes:
       - ocr-model-cache:/models
     shm_size: 2gb
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8790/health', timeout=3)"]
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8790/health', timeout=3)",
+        ]
       interval: 30s
       timeout: 5s
       retries: 3
