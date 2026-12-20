@@ -27,10 +27,15 @@ export async function createWordDocument(
       : fallback;
   };
   const primary = brandColor("primary", "273975");
+  const secondary = brandColor("secondary", "7967D8");
+  const accent = brandColor("accent", "E5A865");
   const surface = brandColor("surface", "EFF2FC");
-  const docFont = ["Vazirmatn", "Tahoma", "Arial"].includes(brand.font)
+  const ink = brandColor("ink", "252B40");
+  const requestedFont = ["Vazirmatn", "Tahoma", "Arial"].includes(brand.font)
     ? brand.font
     : "Vazirmatn";
+  const docFont =
+    requestedFont === "Vazirmatn" ? "Vazirmatn Variable" : requestedFont;
   const children = [];
   if (logo) {
     const [meta, b64] = logo.split(",");
@@ -77,6 +82,51 @@ export async function createWordDocument(
       }),
     );
   }
+  if (brand.name || brand.tagline) {
+    children.push(
+      new Paragraph({
+        alignment: AlignmentType.RIGHT,
+        bidirectional: true,
+        spacing: { after: 180 },
+        children: [
+          ...(brand.name
+            ? [
+                new TextRun({
+                  text: brand.name,
+                  bold: true,
+                  rightToLeft: true,
+                  font: docFont,
+                  size: 24,
+                  color: primary,
+                }),
+              ]
+            : []),
+          ...(brand.name && brand.tagline
+            ? [
+                new TextRun({
+                  text: "  ·  ",
+                  rightToLeft: true,
+                  font: docFont,
+                  size: 18,
+                  color: accent,
+                }),
+              ]
+            : []),
+          ...(brand.tagline
+            ? [
+                new TextRun({
+                  text: brand.tagline,
+                  rightToLeft: true,
+                  font: docFont,
+                  size: 18,
+                  color: secondary,
+                }),
+              ]
+            : []),
+        ],
+      }),
+    );
+  }
   children.push(
     new Paragraph({
       alignment: AlignmentType.RIGHT,
@@ -105,7 +155,7 @@ export async function createWordDocument(
           rightToLeft: true,
           font: docFont,
           size: 22,
-          color: "777F94",
+          color: secondary,
         }),
       ],
     }),
@@ -172,7 +222,7 @@ export async function createWordDocument(
                                 font: docFont,
                                 size: 18,
                                 bold: rowIndex === 0,
-                                color: rowIndex === 0 ? "5145A7" : "454A5D",
+                                color: rowIndex === 0 ? primary : ink,
                               }),
                             ],
                           }),
@@ -222,7 +272,7 @@ export async function createWordDocument(
             font: docFont,
             size: isHeading ? (level === 1 ? 28 : 24) : 22,
             bold: isHeading || /^\*\*/.test(line),
-            color: isHeading ? primary : "30364A",
+            color: isHeading ? primary : ink,
           }),
         ],
       }),

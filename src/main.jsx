@@ -1,5 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import "@fontsource-variable/vazirmatn";
+import vazirmatnArabic from "@fontsource-variable/vazirmatn/files/vazirmatn-arabic-wght-normal.woff2?inline";
+import vazirmatnLatin from "@fontsource-variable/vazirmatn/files/vazirmatn-latin-wght-normal.woff2?inline";
+import vazirmatnLatinExt from "@fontsource-variable/vazirmatn/files/vazirmatn-latin-ext-wght-normal.woff2?inline";
 import { createRoot } from "react-dom/client";
 import {
   AlignRight,
@@ -28,6 +31,17 @@ import "./review.css";
 import "./preview.css";
 import "./chat.css";
 import "./brand.css";
+import {
+  brandTokens,
+  buildBrandedHtml,
+  buildBrandedText,
+} from "./documentExport.js";
+
+const embeddedFonts = {
+  arabic: vazirmatnArabic,
+  latin: vazirmatnLatin,
+  latinExt: vazirmatnLatinExt,
+};
 
 const defaultDesign = {
   name: "",
@@ -617,9 +631,7 @@ function App() {
   };
   const plainText = useMemo(
     () =>
-      active
-        ? `${active.docTitle}\n${active.subtitle}\n\n${active.content}`
-        : "",
+      active ? buildBrandedText(active, active.design || defaultDesign) : "",
     [active],
   );
   const editContent = (value) => {
@@ -639,13 +651,7 @@ function App() {
         import("docx"),
       ]);
       if (!active) return;
-      const logoData = active.logoAssetId
-        ? await blobToDataUrl(
-            await (
-              await fetch(active.logo, { credentials: "same-origin" })
-            ).blob(),
-          )
-        : active.logo || "";
+      const logoData = await getLogoDataUrl(active);
       const doc = await createWordDocument(
         active,
         logoData,
@@ -668,28 +674,56 @@ function App() {
     );
     setShowExport(false);
   };
-  const exportHtml = () => {
-    const html = `<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><title>${escapeHtml(active.docTitle)}</title><body style="font-family:Vazirmatn,Tahoma,sans-serif;max-width:800px;margin:48px auto;line-height:2;color:#30364a"><h1>${escapeHtml(active.docTitle)}</h1><p>${escapeHtml(active.subtitle)}</p>${active.content
-      .split("\n")
-      .map((l) =>
-        l.startsWith("# ")
-          ? `<h2>${escapeHtml(l.slice(2))}</h2>`
-          : l.startsWith("## ")
-            ? `<h3>${escapeHtml(l.slice(3))}</h3>`
-            : l.trim()
-              ? `<p>${escapeHtml(l)}</p>`
-              : "",
-      )
-      .join("")}</body></html>`;
-    downloadBlob(
-      new Blob([html], { type: "text/html;charset=utf-8" }),
-      `${safeName(active.docTitle)}.html`,
-    );
-    setShowExport(false);
+  const exportHtml = async () => {
+    try {
+      const logoData = await getLogoDataUrl(active);
+      const html = buildBrandedHtml(
+        active,
+        active.design || defaultDesign,
+        logoData,
+        embeddedFonts,
+      );
+      downloadBlob(
+        new Blob([html], { type: "text/html;charset=utf-8" }),
+        `${safeName(active.docTitle)}.html`,
+      );
+      setShowExport(false);
+    } catch (error) {
+      setNotice(`ساخت HTML انجام نشد: ${error.message}`);
+    }
   };
-  const printDoc = () => {
-    window.print();
-    setShowExport(false);
+  const printDoc = async () => {
+    if (!active) return;
+    const printWindow = window.open("", "_blank");
+    if (!printWindow) {
+      setNotice("برای چاپ، اجازهٔ بازشدن پنجرهٔ جدید را بده.");
+      return;
+    }
+    try {
+      const logoData = await getLogoDataUrl(active);
+      const html = buildBrandedHtml(
+        active,
+        active.design || defaultDesign,
+        logoData,
+        embeddedFonts,
+      );
+      printWindow.addEventListener(
+        "load",
+        () => {
+          printWindow.focus();
+          printWindow.print();
+        },
+        { once: true },
+      );
+      printWindow.onafterprint = () => printWindow.close();
+      printWindow.document.open();
+      printWindow.document.write(html);
+      printWindow.document.close();
+      setShowExport(false);
+    } catch (error) {
+      printWindow.close();
+      setNotice(`آماده‌سازی چاپ انجام نشد: ${error.message}`);
+    }
   };
 
   if (authPhase !== "ready") {
@@ -1014,18 +1048,15 @@ function App() {
                 />
               ) : active.content.trim() ? (
                 <div className="studio-content-preview">
+                  <BrandDocumentHeader
+                    brand={active.design || defaultDesign}
+                    logo={active.logo || ""}
+                    title={active.docTitle}
+                    subtitle={active.subtitle}
+                  />
                   <DocumentPreview
                     content={active.content}
-                    style={{
-                      "--brand-primary":
-                        active.design?.colors?.find(
-                          (color) => color.id === "primary",
-                        )?.value || "#273975",
-                      "--brand-accent":
-                        active.design?.colors?.find(
-                          (color) => color.id === "accent",
-                        )?.value || "#E5A865",
-                    }}
+                    style={brandStyle(active.design || defaultDesign)}
                   />
                 </div>
               ) : (
@@ -1052,7 +1083,8 @@ function App() {
                   <MessageSquareText size={14} /> ادامه در گفتگو
                 </button>
                 <span>
-                  <ShieldCheck size={13} /> ذخیرهٔ خودکار در مرورگر همین دستگاه
+                  <ShieldCheck size={13} /> ذخیرهٔ خودکار در پایگاه دادهٔ فضای
+                  کاری
                 </span>
               </footer>
             </section>
@@ -1348,7 +1380,7 @@ function ChatPage({
                   readOnly={readOnly}
                   onChange={(event) => onTitleChange(event.target.value)}
                 />
-                <small>پیش‌نویس قابل ویرایش · ذخیره‌شده روی همین دستگاه</small>
+                <small>پیش‌نویس قابل ویرایش · ذخیره‌شده در فضای کاری</small>
               </div>
               <div className="chat-document-actions">
                 <button className="word-action" onClick={onExport}>
@@ -1363,13 +1395,16 @@ function ChatPage({
               </div>
             </div>
             <div className="chat-document-preview">
-              {logo && (
-                <div className="chat-logo-row">
-                  <img src={logo} alt={brand.name || "لوگو"} />
-                  <b>{brand.name}</b>
-                </div>
-              )}
-              <DocumentPreview content={project.content} />
+              <BrandDocumentHeader
+                brand={brand}
+                logo={logo}
+                title={project.docTitle}
+                subtitle={project.subtitle}
+              />
+              <DocumentPreview
+                content={project.content}
+                style={brandStyle(brand)}
+              />
             </div>
             <div className="chat-document-footer">
               <span>هر تغییری خواستی، همین پایین بنویس.</span>
@@ -1501,6 +1536,45 @@ function renderInline(text) {
         part
       ),
     );
+}
+
+function brandStyle(brand = {}) {
+  const tokens = brandTokens(brand);
+  return {
+    "--brand-primary": tokens.primary,
+    "--brand-secondary": tokens.secondary,
+    "--brand-accent": tokens.accent,
+    "--brand-surface": tokens.surface,
+    "--brand-ink": tokens.ink,
+    "--brand-font":
+      tokens.font === "Vazirmatn"
+        ? '"Vazirmatn Variable", Tahoma, Arial, sans-serif'
+        : `"${tokens.font}", Tahoma, Arial, sans-serif`,
+  };
+}
+
+function BrandDocumentHeader({
+  brand = {},
+  logo = "",
+  title = "",
+  subtitle = "",
+}) {
+  const showIdentity = brand.name || brand.tagline || logo;
+  return (
+    <header className="brand-document-header" style={brandStyle(brand)}>
+      {showIdentity && (
+        <div className="brand-document-identity">
+          {logo && <img src={logo} alt={`لوگوی ${brand.name || "برند"}`} />}
+          <div>
+            {brand.name && <strong>{brand.name}</strong>}
+            {brand.tagline && <span>{brand.tagline}</span>}
+          </div>
+        </div>
+      )}
+      {title && <h1>{title}</h1>}
+      {subtitle && <p>{subtitle}</p>}
+    </header>
+  );
 }
 
 function DocumentPreview({ content, style }) {
@@ -1899,9 +1973,10 @@ function BrandPage({
           </section>
           <div className="brand-footer-note">
             <ShieldCheck size={14} />
-            تنظیمات در پایگاه دادهٔ فضای کاری ذخیره می‌شوند. هنگام درخواست مدل،
-            راهنمای متنی و متن منابع قابل‌خواندن ارسال می‌شود؛ فایل لوگو و
-            فایل‌های باینری ارسال نمی‌شوند.
+            رنگ، فونت و لوگو در پیش‌نمایش، Word، HTML و چاپ/PDF اعمال می‌شوند؛
+            TXT فقط نام و شعار برند را نگه می‌دارد. تنظیمات در پایگاه دادهٔ فضای
+            کاری ذخیره می‌شوند. هنگام درخواست مدل، راهنمای متنی و متن منابع
+            خوانا ارسال می‌شود؛ فایل لوگو و باینری‌ها ارسال نمی‌شوند.
           </div>
         </div>
       </div>
@@ -1924,6 +1999,20 @@ function safeName(text) {
       .trim()
       .replace(/\s+/g, "-") || "document"
   );
+}
+async function getLogoDataUrl(project) {
+  if (!project?.logo) return "";
+  if (/^data:image\/(?:png|jpeg);base64,/.test(project.logo))
+    return project.logo;
+  try {
+    const response = await fetch(project.logo, { credentials: "same-origin" });
+    if (!response.ok) return "";
+    const blob = await response.blob();
+    if (!["image/png", "image/jpeg"].includes(blob.type)) return "";
+    return await blobToDataUrl(blob);
+  } catch {
+    return "";
+  }
 }
 function blobToDataUrl(blob) {
   return new Promise((resolve, reject) => {
