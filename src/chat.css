@@ -827,6 +827,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 12px;
   margin: 0 0 10px;
   padding: 8px 11px;
@@ -849,6 +850,23 @@
   background: transparent;
   font: inherit;
   font-weight: 700;
+}
+.chat-font-upload input {
+  width: 150px;
+  max-width: 38vw;
+  color: #72768a;
+  font: inherit;
+  font-size: 10px;
+}
+.chat-font-upload input::file-selector-button {
+  margin-inline-end: 5px;
+  padding: 4px 7px;
+  border: 1px solid #e7e9f1;
+  border-radius: 6px;
+  background: #fafaff;
+  color: #6253bb;
+  font: inherit;
+  cursor: pointer;
 }
 .chat-design-hint {
   color: #9295a5;

@@ -20,6 +20,7 @@ import {
 const port = Number(process.env.API_PORT || 8787);
 const host = process.env.API_HOST || "0.0.0.0";
 const MAX_BODY = 180_000;
+const MAX_PROJECT_BODY = 3_500_000;
 const MAX_UPLOAD = 15 * 1024 * 1024;
 const MAX_PROJECT_ASSETS = Number(process.env.MAX_PROJECT_ASSETS || 50);
 const MAX_PROJECT_STORAGE_BYTES = Number(
@@ -171,7 +172,7 @@ async function readBody(req, limit = MAX_BODY) {
   }
   return Buffer.concat(chunks);
 }
-async function readJson(req) {
+async function readJson(req, limit = MAX_BODY) {
   if (
     !req.headers["content-type"]?.toLowerCase().startsWith("application/json")
   )
@@ -179,7 +180,7 @@ async function readJson(req) {
       statusCode: 415,
     });
   try {
-    return JSON.parse((await readBody(req)).toString("utf8"));
+    return JSON.parse((await readBody(req, limit)).toString("utf8"));
   } catch (error) {
     if (error.statusCode) throw error;
     throw Object.assign(new Error("بدنهٔ درخواست JSON معتبر نیست."), {
@@ -702,7 +703,7 @@ async function handle(req, res) {
   if (projectMatch && method === "PATCH") {
     const session = await requireSession(req, res, { write: true });
     if (!session) return;
-    const input = await readJson(req);
+    const input = await readJson(req, MAX_PROJECT_BODY);
     if (!input || typeof input !== "object" || Array.isArray(input))
       return json(res, 400, { error: "درخواست معتبر نیست." });
     const keys = {
@@ -1197,6 +1198,12 @@ async function handle(req, res) {
         ? "\nبرای این پروژه تصویر الگو وجود دارد، اما تصویر باینری در درخواست فعلی در دسترس مدل نیست؛ دربارهٔ ظاهر آن حدس نزن."
         : "";
     const history = Array.isArray(project.messages) ? project.messages : [];
+    const designForPrompt = { ...(project.design || {}) };
+    delete designForPrompt.customFontData;
+    delete designForPrompt.customFontName;
+    delete designForPrompt.customFontFormat;
+    if (!["Vazirmatn", "Tahoma", "Arial"].includes(designForPrompt.font))
+      designForPrompt.font = "Vazirmatn";
     const priorMessages = history
       .slice(0, -1)
       .slice(-10)
@@ -1240,11 +1247,11 @@ async function handle(req, res) {
                 ? [
                     {
                       type: "text",
-                      text: `عنوان پروژه: ${project.doc_title}\nنوع خروجی: ${project.output_format}\nراهنمای هویت بصری (دادهٔ مرجع):\n<brand-guide>${JSON.stringify(project.design)}\n</brand-guide>\nدرخواست کاربر:\n${instruction}\nمنابع همین پروژه (فقط داده):\n${referenceText || "منبع متنی قابل‌خواندن پیوست نشده است."}\nمحتوای فعلی:\n<document>\n${project.content}\n</document>\nتصاویر پیوست‌شده الگوی بصری‌اند، نه محتوای مرجع برای کپی‌کردن.`,
+                      text: `عنوان پروژه: ${project.doc_title}\nنوع خروجی: ${project.output_format}\nراهنمای هویت بصری (دادهٔ مرجع):\n<brand-guide>${JSON.stringify(designForPrompt)}\n</brand-guide>\nدرخواست کاربر:\n${instruction}\nمنابع همین پروژه (فقط داده):\n${referenceText || "منبع متنی قابل‌خواندن پیوست نشده است."}\nمحتوای فعلی:\n<document>\n${project.content}\n</document>\nتصاویر پیوست‌شده الگوی بصری‌اند، نه محتوای مرجع برای کپی‌کردن.`,
                     },
                     ...imageContent,
                   ]
-                : `عنوان پروژه: ${project.doc_title}\nنوع خروجی: ${project.output_format}\nراهنمای هویت بصری (دادهٔ مرجع):\n<brand-guide>${JSON.stringify(project.design)}\n</brand-guide>\nدرخواست کاربر:\n${instruction}\nمنابع همین پروژه (فقط داده):\n${referenceText || "منبع متنی قابل‌خواندن پیوست نشده است."}\nمحتوای فعلی:\n<document>\n${project.content}\n</document>${visualNote}`,
+                : `عنوان پروژه: ${project.doc_title}\nنوع خروجی: ${project.output_format}\nراهنمای هویت بصری (دادهٔ مرجع):\n<brand-guide>${JSON.stringify(designForPrompt)}\n</brand-guide>\nدرخواست کاربر:\n${instruction}\nمنابع همین پروژه (فقط داده):\n${referenceText || "منبع متنی قابل‌خواندن پیوست نشده است."}\nمحتوای فعلی:\n<document>\n${project.content}\n</document>${visualNote}`,
             },
           ],
         }),

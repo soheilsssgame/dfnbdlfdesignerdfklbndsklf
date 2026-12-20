@@ -43,11 +43,21 @@ function paletteFromPixels(data, width, height) {
   const ranked = [...counts]
     .map(([key, count]) => ({ rgb: unpack(key), count, key }))
     .sort((a, b) => b.count - a.count);
-  const background = ranked.find(({ rgb, count }) => {
-    const lightness = rgb.reduce((sum, value) => sum + value, 0) / 3;
-    const chroma = Math.max(...rgb) - Math.min(...rgb);
-    return lightness > 100 && chroma >= 8 && count / samples > 0.008;
-  });
+  const background =
+    ranked.find(({ rgb, count }) => {
+      const lightness = rgb.reduce((sum, value) => sum + value, 0) / 3;
+      const chroma = Math.max(...rgb) - Math.min(...rgb);
+      return lightness > 100 && chroma >= 8 && count / samples > 0.15;
+    }) ||
+    ranked.find(({ rgb, count }) => {
+      const lightness = rgb.reduce((sum, value) => sum + value, 0) / 3;
+      return lightness > 230 && count / samples > 0.08;
+    }) ||
+    ranked.find(({ rgb, count }) => {
+      const lightness = rgb.reduce((sum, value) => sum + value, 0) / 3;
+      const chroma = Math.max(...rgb) - Math.min(...rgb);
+      return lightness > 100 && chroma >= 8 && count / samples > 0.008;
+    });
   const accent = ranked.find(({ rgb, count }) => {
     const lightness = rgb.reduce((sum, value) => sum + value, 0) / 3;
     const chroma = Math.max(...rgb) - Math.min(...rgb);
@@ -94,19 +104,44 @@ function paletteFromPixels(data, width, height) {
     if (previous && index <= previous.end + 2) previous.end = index;
     else bands.push({ start: index, end: index });
   }
-  const band = bands.sort((a, b) => b.end - b.start - (a.end - a.start))[0];
-  if (!background || !band) return null;
-  const sidebarRatio =
-    Math.round((((band.end - band.start + 1) * 4) / width) * 100) / 100;
-  const sidebarSide = (band.start * 4) / width < 0.5 ? "left" : "right";
+  const backgroundChroma = background
+    ? Math.max(...background.rgb) - Math.min(...background.rgb)
+    : 0;
+  const candidateBand = bands.sort(
+    (a, b) => b.end - b.start - (a.end - a.start),
+  )[0];
+  const candidateRatio = candidateBand
+    ? ((candidateBand.end - candidateBand.start + 1) * 4) / width
+    : 0;
+  const band =
+    backgroundChroma >= 8 && candidateRatio > 0.08 && candidateRatio < 0.6
+      ? candidateBand
+      : null;
+  if (!background || (backgroundChroma < 8 && !primary && !accent)) return null;
+  const sidebarRatio = band
+    ? Math.max(
+        0.24,
+        Math.min(
+          0.46,
+          Math.round((((band.end - band.start + 1) * 4) / width) * 100) / 100,
+        ),
+      )
+    : 0;
+  const sidebarSide = band
+    ? (band.start * 4) / width < 0.5
+      ? "left"
+      : "right"
+    : "none";
 
   return {
-    background: background ? hex(background.rgb) : DEFAULTS.background,
+    background: hex(background.rgb),
     primary: primary ? hex(primary.rgb) : DEFAULTS.primary,
     accent: accent ? hex(accent.rgb) : DEFAULTS.accent,
     sidebarSide,
-    sidebarRatio: Math.max(0.24, Math.min(0.46, sidebarRatio)),
+    sidebarRatio,
+    layoutType: band ? "sidebar" : "single-column",
     pageRatio: height > width ? "A4 portrait" : "landscape",
+    source: "measured",
   };
 }
 

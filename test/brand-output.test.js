@@ -73,6 +73,38 @@ test("resume PDF profile drives the screen, print, and HTML document layout", ()
   assert.match(html, /@font-face/);
 });
 
+test("non-resume HTML inherits the extracted template palette and embeds uploaded fonts", () => {
+  const profile = {
+    background: "#C8D8D0",
+    primary: "#104818",
+    accent: "#00A038",
+  };
+  const font = "data:font/woff2;base64,d29mZg==";
+  const html = buildBrandedHtml(
+    {
+      docTitle: "گزارش فصلی",
+      content: "# جمع‌بندی\nگزارش آزمایشی",
+      references: [
+        {
+          role: "template",
+          extractedText: `[rolenegar-template-style:${JSON.stringify(profile)}]`,
+        },
+      ],
+    },
+    {
+      font: "فونت آزمایشی",
+      customFontName: "فونت آزمایشی",
+      customFontData: font,
+      customFontFormat: "woff2",
+    },
+  );
+  assert.match(html, /--brand-primary:#104818/);
+  assert.match(html, /--brand-accent:#00A038/);
+  assert.match(html, /--brand-surface:#C8D8D0/);
+  assert.match(html, /font-family:"فونت آزمایشی"/);
+  assert.match(html, /--brand-font:"فونت آزمایشی"/);
+});
+
 test("unsafe identity values fall back and TXT retains brand text", () => {
   const tokens = brandTokens({
     font: "<script>",

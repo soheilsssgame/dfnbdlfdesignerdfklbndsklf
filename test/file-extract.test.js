@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { after, test } from "node:test";
 import { createCanvas } from "@napi-rs/canvas";
-import { PDFDocument } from "pdf-lib";
+import { PDFDocument, rgb } from "pdf-lib";
 import mammoth from "mammoth";
 import { Document, ImageRun, Packer, Paragraph } from "docx";
 import { createWordDocument } from "../src/wordExport.js";
@@ -125,6 +125,60 @@ test("text PDF template extraction records page structure and heading hierarchy"
   assert.match(result.text, /Template Heading/);
   assert.match(result.text, /Paragraph text/);
   assert.doesNotMatch(result.text, /rolenegar-template-style/);
+});
+
+test("white-background Canva-style proposals retain their measured palette", async () => {
+  const source = await PDFDocument.create();
+  const page = source.addPage([612, 792]);
+  page.drawRectangle({
+    x: 0,
+    y: 0,
+    width: 612,
+    height: 792,
+    color: rgb(1, 1, 1),
+  });
+  page.drawRectangle({
+    x: 0,
+    y: 730,
+    width: 612,
+    height: 62,
+    color: rgb(0.02, 0.08, 0.28),
+  });
+  page.drawRectangle({
+    x: 42,
+    y: 658,
+    width: 220,
+    height: 14,
+    color: rgb(0.02, 0.32, 0.94),
+  });
+  page.drawRectangle({
+    x: 0,
+    y: 0,
+    width: 612,
+    height: 92,
+    color: rgb(0.02, 0.08, 0.28),
+  });
+  page.drawText("Project Proposal", {
+    x: 42,
+    y: 680,
+    size: 28,
+    color: rgb(0.02, 0.08, 0.28),
+  });
+  const extracted = await extractAsset(Buffer.from(await source.save()), {
+    original_name: "project-proposal.pdf",
+    media_type: "application/pdf",
+    role: "template",
+  });
+  const profile = extracted.text.match(
+    /\[rolenegar-template-style:(\{[^\]]+\})\]/,
+  );
+  assert.ok(profile, "a visual profile should be present even on white pages");
+  const measured = JSON.parse(profile[1]);
+  assert.equal(measured.background, "#FFFFFF");
+  assert.equal(measured.layoutType, "single-column");
+  assert.equal(measured.source, "measured");
+  assert.match(measured.primary, /^#[\da-f]{6}$/i);
+  assert.match(measured.accent, /^#[\da-f]{6}$/i);
 });
 
 test("HTML templates retain visible structure but discard active script/style contents", async () => {

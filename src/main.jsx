@@ -725,6 +725,13 @@ function App() {
       const templateAsset = active.references?.find(
         (asset) => asset.role === "template" && asset.extractedText,
       );
+      const resumeContent = /رزومه|نام\s*[:：]|خلاصه|سوابق شغلی|تجربه/i.test(
+        `${active.docTitle || ""}\n${active.content || ""}`,
+      );
+      const referenceLooksLikeResume =
+        /رزومه|سوابق شغلی|مهارت(?:های|‌های) تخصصی/i.test(
+          templateAsset?.extractedText || "",
+        );
       let templateProfile = null;
       const profileMatch = templateAsset?.extractedText?.match(
         /\[rolenegar-template-style:(\{[^\]]+\})\]/,
@@ -739,6 +746,25 @@ function App() {
           templateProfile = null;
         }
       }
+      if (
+        !templateProfile &&
+        templateAsset &&
+        resumeContent &&
+        referenceLooksLikeResume
+      ) {
+        const colors = active.design?.colors || defaultDesign.colors;
+        const color = (id, fallback) =>
+          colors.find((item) => item.id === id)?.value || fallback;
+        templateProfile = {
+          source: "brand-fallback",
+          background: color("surface", "#EFF2FC"),
+          primary: color("primary", "#273975"),
+          accent: color("accent", "#E5A865"),
+          sidebarSide: "right",
+          sidebarRatio: 0.36,
+          templateText: templateAsset.extractedText,
+        };
+      }
       const logoData = await getLogoDataUrl(active);
       const doc = await createWordDocument(
         active,
@@ -749,22 +775,15 @@ function App() {
       );
       const blob = await Packer.toBlob(doc);
       downloadBlob(blob, `${safeName(active.docTitle)}.docx`);
-      const resumeContent = /رزومه|نام\s*[:：]|خلاصه|سوابق شغلی|تجربه/i.test(
-        `${active.docTitle || ""}\n${active.content || ""}`,
-      );
       const resumeLayout = !!templateProfile && resumeContent;
-      const oldPdfTemplate =
-        resumeContent &&
-        templateAsset &&
-        (templateAsset.type === "application/pdf" ||
-          /\.pdf$/i.test(templateAsset.name || "")) &&
-        !templateProfile;
       setNotice(
-        resumeLayout && templateProfile
-          ? "فایل Word با رنگ‌ها و ستون‌بندی استخراج‌شده از قالب مرجع آماده شد؛ متن و اجزای سند قابل ویرایش‌اند."
-          : oldPdfTemplate
-            ? "قالب PDF قدیمی است و پروفایل رنگ/چیدمان ندارد؛ فایل قالب را دوباره بارگذاری کن و خروجی بگیر."
-            : "فایل Word قابل ویرایش آماده شد.",
+        resumeLayout && templateProfile.source === "brand-fallback"
+          ? "قالب رزومه با چیدمان دو‌ستونه و رنگ‌های هویت همین گفتگو اعمال شد؛ برای تطبیق دقیق‌تر، قالب را پس از به‌روزرسانی دوباره بارگذاری کن."
+          : resumeLayout
+            ? "فایل Word با رنگ‌ها و ستون‌بندی استخراج‌شده از قالب مرجع آماده شد؛ متن و اجزای سند قابل ویرایش‌اند."
+            : templateProfile
+              ? "رنگ‌های استخراج‌شده از قالب مرجع در سبک سند Word اعمال شد؛ متن و اجزای سند قابل ویرایش‌اند."
+              : "فایل Word قابل ویرایش آماده شد.",
       );
       setShowExport(false);
     } catch (e) {
@@ -1231,6 +1250,11 @@ function App() {
             onPrint={printDoc}
             onOutputChange={(outputFormat) => patch({ outputFormat })}
             onTitleChange={(value) => patch({ docTitle: value, title: value })}
+            onBrandChange={(updates) =>
+              patch({
+                design: { ...(active.design || defaultDesign), ...updates },
+              })
+            }
             onBrand={() => setSection("design")}
             brand={active.design || defaultDesign}
           />
@@ -1430,6 +1454,7 @@ function ChatPage({
   onExport,
   onPrint,
   onOutputChange,
+  onBrandChange,
   onBrand,
   onTitleChange,
   brand,
@@ -1568,9 +1593,87 @@ function ChatPage({
                 <option value="custom">نوع دیگر…</option>
               </select>
             </label>
+            <label className="output-picker chat-font-picker">
+              <span>فونت</span>
+              <select
+                value={brand.font || "Vazirmatn"}
+                disabled={readOnly}
+                onChange={(event) =>
+                  onBrandChange({ font: event.target.value })
+                }
+                aria-label="فونت خروجی همین گفتگو"
+              >
+                <option value="Vazirmatn">وزیرمتن</option>
+                <option value="Tahoma">Tahoma</option>
+                <option value="Arial">Arial</option>
+                {brand.customFontName && (
+                  <option value={brand.customFontName}>
+                    {brand.customFontName} · بارگذاری‌شده
+                  </option>
+                )}
+              </select>
+            </label>
+            <label className="output-picker chat-font-upload">
+              <span>
+                {brand.customFontName ? "جایگزینی فونت" : "بارگذاری فونت"}
+              </span>
+              <input
+                type="file"
+                accept=".woff2,.woff,.ttf,.otf,font/woff2,font/woff,font/ttf,font/otf"
+                disabled={readOnly}
+                aria-label="بارگذاری فایل فونت برای این گفتگو"
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  if (!file) return;
+                  if (file.size > 2 * 1024 * 1024) {
+                    window.alert("حجم فایل فونت باید حداکثر ۲ مگابایت باشد.");
+                    event.target.value = "";
+                    return;
+                  }
+                  const extension = file.name.split(".").pop()?.toLowerCase();
+                  const formats = {
+                    woff2: ["font/woff2", "woff2"],
+                    woff: ["font/woff", "woff"],
+                    ttf: ["font/ttf", "truetype"],
+                    otf: ["font/otf", "opentype"],
+                  };
+                  if (!formats[extension]) {
+                    window.alert(
+                      "فقط فایل‌های WOFF2، WOFF، TTF و OTF پذیرفته می‌شوند.",
+                    );
+                    event.target.value = "";
+                    return;
+                  }
+                  const reader = new FileReader();
+                  reader.onload = () => {
+                    const customFontName =
+                      file.name
+                        .replace(/\.[^.]+$/, "")
+                        .replace(/[^\p{L}\p{N} _-]/gu, "")
+                        .trim()
+                        .slice(0, 48) || "فونت سفارشی";
+                    const base64 = String(reader.result).split(",").pop();
+                    onBrandChange({
+                      font: customFontName,
+                      customFontName,
+                      customFontData: `data:${formats[extension][0]};base64,${base64}`,
+                      customFontFormat: formats[extension][1],
+                    });
+                  };
+                  reader.readAsDataURL(file);
+                  event.target.value = "";
+                }}
+              />
+            </label>
+            {/^[\p{L}\p{N} _-]{1,48}$/u.test(brand.customFontName || "") &&
+              /^data:font\/(?:woff2|woff|ttf|otf);base64,[A-Za-z0-9+/=]+$/.test(
+                brand.customFontData || "",
+              ) && (
+                <style>{`@font-face{font-family:"${brand.customFontName}";src:url("${brand.customFontData}") format("${brand.customFontFormat || "woff2"}");font-display:swap}`}</style>
+              )}
             <span className="chat-design-hint">
-              این انتخاب فقط راهنمای مدل است؛ فرمت‌های تحویل فعلی: Word،
-              چاپ/PDF، HTML و TXT.
+              فونت دلخواه از همین‌جا بارگذاری می‌شود؛ HTML فونت را همراه خود
+              دارد، اما Word ممکن است به نصب آن روی دستگاه نیاز داشته باشد.
             </span>
           </div>
           {!!attachments.length && (
@@ -1909,6 +2012,11 @@ function BrandPage({
                   <option>Vazirmatn</option>
                   <option>Tahoma</option>
                   <option>Arial</option>
+                  {brand.customFontName && (
+                    <option value={brand.customFontName}>
+                      {brand.customFontName} · بارگذاری‌شده
+                    </option>
+                  )}
                 </select>
               </div>
               <div className="brand-field full">
@@ -2150,7 +2258,7 @@ function formatUpdated(timestamp) {
 function safeName(text) {
   return (
     (text || "document")
-      .replace(/[\\/:*?"<>|]/g, "")
+      .replace(/[\/:*?"<>|]/g, "")
       .trim()
       .replace(/\s+/g, "-") || "document"
   );

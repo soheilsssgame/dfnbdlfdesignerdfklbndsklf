@@ -119,7 +119,6 @@ function makeResumeParagraph(
       new TextRun({
         text: value,
         rightToLeft: !left,
-        font: "Vazirmatn Variable",
         size,
         color: color.replace(/^#/, "").toUpperCase(),
         bold,
@@ -377,7 +376,7 @@ function createReferenceStyledResume(project, profile) {
     styles: {
       default: {
         document: {
-          run: { font: "Vazirmatn Variable", size: 20, rightToLeft: true },
+          run: { font: profile.font, size: 20, rightToLeft: true },
           paragraph: { bidirectional: true },
         },
       },
@@ -404,6 +403,27 @@ export async function createWordDocument(
   brand = {},
   templateProfile = null,
 ) {
+  if (
+    templateProfile &&
+    [
+      templateProfile.primary,
+      templateProfile.accent,
+      templateProfile.background,
+    ].every((color) => /^#[\da-f]{6}$/i.test(color || ""))
+  ) {
+    const visualColors = {
+      primary: templateProfile.primary,
+      accent: templateProfile.accent,
+      surface: templateProfile.background,
+    };
+    const mergedColors = new Map(
+      (brand.colors || []).map((item) => [item.id, item]),
+    );
+    for (const [id, value] of Object.entries(visualColors)) {
+      mergedColors.set(id, { ...(mergedColors.get(id) || {}), id, value });
+    }
+    brand = { ...brand, colors: [...mergedColors.values()] };
+  }
   const isResumeTemplate = /رزومه|سوابق شغلی|مهارت(?:های|‌های) تخصصی/i.test(
     templateProfile?.templateText || "",
   );
@@ -422,6 +442,12 @@ export async function createWordDocument(
         ? templateProfile.accent.toUpperCase()
         : "#168A4A",
       sidebarSide: templateProfile.sidebarSide === "left" ? "left" : "right",
+      font:
+        brand.font === "Vazirmatn"
+          ? "Vazirmatn Variable"
+          : /^[\p{L}\p{N} _-]{1,48}$/u.test(brand.font || "")
+            ? brand.font
+            : "Vazirmatn Variable",
       sidebarRatio: Math.max(
         0.24,
         Math.min(0.46, Number(templateProfile.sidebarRatio) || 0.36),
@@ -440,9 +466,11 @@ export async function createWordDocument(
   const accent = brandColor("accent", "E5A865");
   const surface = brandColor("surface", "EFF2FC");
   const ink = brandColor("ink", "252B40");
-  const requestedFont = ["Vazirmatn", "Tahoma", "Arial"].includes(brand.font)
-    ? brand.font
-    : "Vazirmatn";
+  const requestedFont =
+    ["Vazirmatn", "Tahoma", "Arial"].includes(brand.font) ||
+    /^[\p{L}\p{N} _-]{1,48}$/u.test(brand.font || "")
+      ? brand.font
+      : "Vazirmatn";
   const docFont =
     requestedFont === "Vazirmatn" ? "Vazirmatn Variable" : requestedFont;
   const children = [];
