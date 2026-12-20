@@ -1,0 +1,47 @@
+name: Windows installer
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - "arena/0e130b53-dfnbdlfdesignerdfklbndsklf"
+    tags:
+      - "desktop-v*"
+
+permissions:
+  contents: read
+
+jobs:
+  build-installer:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Run tests and build web client
+        run: |
+          npm test
+          npm run build
+      - name: Build Windows setup executable
+        run: npm run desktop:dist:win
+      - name: Verify installer exists
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem artifacts/desktop -Filter "*.exe" | Select-Object -First 1
+          if (-not $installer) { throw "No Windows installer was created." }
+          if ($installer.Length -lt 20MB) { throw "Installer is unexpectedly small ($($installer.Length) bytes)." }
+          Write-Host "Built $($installer.Name), $($installer.Length) bytes"
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: rolenegar-windows-installer
+          path: artifacts/desktop/*.exe
+          if-no-files-found: error
+          retention-days: 14

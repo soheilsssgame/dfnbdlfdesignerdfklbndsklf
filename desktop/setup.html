@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'none'; img-src 'self' data:"
+    />
+    <title>راه‌اندازی نقش‌نگار</title>
+    <link rel="stylesheet" href="setup.css" />
+  </head>
+  <body>
+    <main>
+      <div class="mark" aria-hidden="true">ن</div>
+      <p class="eyebrow">نسخهٔ دسکتاپ</p>
+      <h1>اتصال به نقش‌نگار</h1>
+      <p class="intro">
+        این برنامه به وب‌سرویس نقش‌نگار وصل می‌شود. نشانی سرور سازمان یا وب‌اپی
+        را وارد کن؛ سرور باید قبلاً مستقر و آماده باشد.
+      </p>
+      <form id="connect-form">
+        <label for="server-url">نشانی ریشهٔ وب‌اپ</label>
+        <input
+          id="server-url"
+          name="server-url"
+          type="url"
+          placeholder="https://studio.example.com"
+          autocomplete="url"
+          spellcheck="false"
+          required
+        />
+        <p class="hint">
+          برای اینترنت HTTPS لازم است. مسیر و /api را وارد نکن.
+        </p>
+        <div class="buttons">
+          <button id="test-button" class="secondary" type="button">
+            آزمون اتصال
+          </button>
+          <button id="connect-button" type="submit" disabled>
+            اتصال و ادامه
+          </button>
+        </div>
+      </form>
+      <section id="result" class="result" aria-live="polite" hidden>
+        <h2 id="result-title"></h2>
+        <p id="result-message"></p>
+        <ul id="checks" class="checks"></ul>
+      </section>
+      <p id="startup-message" class="startup-message" hidden></p>
+      <aside>
+        <strong>پیش‌نیاز وب‌سرویس</strong>
+        <span
+          >ورود سازمانی، پایگاه داده و فضای ذخیره‌سازی فایل باید روی سرور فعال
+          باشند. متن OCR و تولید هوشمند به خدمات سرور وابسته‌اند.</span
+        >
+      </aside>
+      <footer>
+        اتصال امن HTTPS · فایل‌های شما به این برنامهٔ دسکتاپ منتقل یا روی آن
+        ذخیره نمی‌شوند.
+      </footer>
+    </main>
+    <script src="setup.js"></script>
+  </body>
+</html>

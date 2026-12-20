@@ -106,7 +106,7 @@ function parsePdfLineItems(items) {
     .slice(0, 5_000)
     .filter((item) => typeof item.str === "string" && item.str.trim())
     .map((item) => ({
-      text: item.str.trim(),
+      text: item.str.trim().normalize("NFKC"),
       x: Number(item.transform?.[4] || 0),
       width: Math.max(0, Number(item.width || 0)),
       y: Number(item.transform?.[5] || 0),
@@ -153,16 +153,31 @@ async function extractPdf(buffer) {
     const pageCount = Math.min(document.numPages, MAX_PDF_PAGES);
     const pageSummaries = [];
     let scannedPages = 0;
+    let pagesNeedingOcr = 0;
     let characterBudget = MAX_EXTRACTED_CHARS;
     for (let pageNumber = 1; pageNumber <= pageCount; pageNumber++) {
       const page = await document.getPage(pageNumber);
       const viewport = page.getViewport({ scale: 1 });
       const content = await page.getTextContent();
+      const rawPageText = content.items
+        .filter((item) => typeof item.str === "string")
+        .map((item) => item.str)
+        .join("");
+      const hasBrokenGlyphs = [...rawPageText].some((character) => {
+        const codePoint = character.codePointAt(0);
+        return (
+          [0xfffd, 0xfffe, 0xffff].includes(codePoint) ||
+          (codePoint >= 0xfdd0 && codePoint <= 0xfdef) ||
+          (codePoint >= 0xe000 && codePoint <= 0xf8ff)
+        );
+      });
       const lines = parsePdfLineItems(content.items);
       if (!lines.length) {
         scannedPages += 1;
+        pagesNeedingOcr += 1;
         continue;
       }
+      if (hasBrokenGlyphs) pagesNeedingOcr += 1;
       const fontSizes = lines.map((line) => line.size).sort((a, b) => a - b);
       const medianSize = fontSizes[Math.floor(fontSizes.length / 2)] || 10;
       const text = lines
@@ -198,6 +213,7 @@ async function extractPdf(buffer) {
       text: pageSummaries.join("\n\n"),
       pages: document.numPages,
       scannedPages,
+      pagesNeedingOcr,
       status: pageSummaries.length ? "text-ready" : "unsupported",
     };
   } finally {
@@ -254,7 +270,7 @@ export async function extractAsset(buffer, asset) {
       const result = await extractPdf(buffer);
       if (!result.text) return await runOCR(buffer, asset);
       const scanNote =
-        result.scannedPages > 0 ? await runOCR(buffer, asset) : null;
+        result.pagesNeedingOcr > 0 ? await runOCR(buffer, asset) : null;
       if (scanNote?.text) return scanNote;
       const templateNote =
         asset.role === "template"
@@ -265,7 +281,7 @@ export async function extractAsset(buffer, asset) {
           ? `[فقط ${MAX_PDF_PAGES} صفحهٔ نخست از ${result.pages} صفحه پردازش شده است.]\\n`
           : "";
       const scannedPageNote = scanNote
-        ? `[توجه: ${scanNote.status === "ocr-unavailable" ? "سرویس OCR فعال نیست" : "بخشی از صفحات اسکن‌شده با OCR خوانده نشد"}؛ ${result.scannedPages} صفحه فاقد لایهٔ متن است.]\n`
+        ? `[توجه: ${scanNote.status === "ocr-unavailable" ? "سرویس OCR فعال نیست" : "OCR صفحه‌های ناقص در دسترس نبود"}؛ ${result.pagesNeedingOcr} صفحه خالی یا دارای نویسهٔ خراب تشخیص داده شد.]\n`
         : "";
       return {
         text: truncate(

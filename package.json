@@ -10,9 +10,12 @@
     "test": "node --test",
     "dev:web": "vite",
     "dev:api": "node --env-file-if-exists=.env server.mjs",
-    "format": "prettier --write src test db server server.mjs vite.config.js README.md docs/MASTER-PLAN.fa.md",
+    "format": "prettier --write src test db server desktop server.mjs vite.config.js README.md docs/MASTER-PLAN.fa.md",
     "db:migrate": "node --env-file-if-exists=.env db/migrate.mjs",
-    "start": "node --env-file-if-exists=.env server.mjs"
+    "start": "node --env-file-if-exists=.env server.mjs",
+    "desktop": "electron .",
+    "desktop:dist:win": "electron-builder --win nsis --x64 --publish never",
+    "sample:workflow": "node scripts/sample-workflow.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1194.0",
@@ -29,10 +32,50 @@
   "devDependencies": {
     "@vitejs/plugin-react": "^6.3.1",
     "concurrently": "^10.1.0",
+    "electron": "^45.8.2",
+    "electron-builder": "26.18.0",
     "prettier": "^3.10.3",
     "vite": "^8.4.4"
   },
   "engines": {
     "node": ">=22.13.0"
+  },
+  "overrides": {
+    "tar": "^8.1.10",
+    "glob": "^15.0.9",
+    "minimatch": "^11.0.19",
+    "semver": "^7.8.6"
+  },
+  "main": "desktop/main.cjs",
+  "build": {
+    "appId": "com.rolenegar.studio",
+    "productName": "RoleNegar Studio",
+    "executableName": "RoleNegarStudio",
+    "directories": {
+      "output": "artifacts/desktop"
+    },
+    "files": [
+      "desktop/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "RoleNegar-Setup-${version}-${arch}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "deleteAppDataOnUninstall": false,
+      "runAfterFinish": true
+    }
   }
 }
