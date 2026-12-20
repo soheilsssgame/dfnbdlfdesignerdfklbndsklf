@@ -20,6 +20,9 @@
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1194.0",
     "@fontsource-variable/vazirmatn": "^5.3.1",
+    "@napi-rs/canvas": "^1.2.1",
+    "@tesseract.js-data/eng": "^1.0.0",
+    "@tesseract.js-data/fas": "^1.0.0",
     "docx": "^9.18.0",
     "lucide-react": "^1.94.0",
     "mammoth": "^1.13.1",
@@ -27,13 +30,15 @@
     "pdfjs-dist": "^6.5.438",
     "pg": "^8.23.1",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "tesseract.js": "^7.0.0"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^6.3.1",
     "concurrently": "^10.1.0",
     "electron": "^45.8.2",
     "electron-builder": "26.18.0",
+    "pdf-lib": "^1.17.1",
     "prettier": "^3.10.3",
     "vite": "^8.4.4"
   },

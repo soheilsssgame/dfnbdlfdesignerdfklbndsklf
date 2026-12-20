@@ -1,8 +1,45 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { readFile } from "node:fs/promises";
+import { after, test } from "node:test";
+import { createCanvas } from "@napi-rs/canvas";
+import { PDFDocument } from "pdf-lib";
 import { Document, ImageRun, Packer, Paragraph } from "docx";
 import { createWordDocument } from "../src/wordExport.js";
+import { closeLocalOcrWorkers } from "../server/local-ocr.mjs";
 import { extractAsset, extractDocxImages } from "../server/file-extract.mjs";
+
+after(async () => closeLocalOcrWorkers());
+
+function makePrintedImage() {
+  const canvas = createCanvas(1200, 420);
+  const context = canvas.getContext("2d");
+  context.fillStyle = "white";
+  context.fillRect(0, 0, 1200, 420);
+  context.fillStyle = "black";
+  context.font = "bold 100px Arial";
+  context.fillText("CANVA SAMPLE", 50, 160);
+  context.font = "bold 75px Arial";
+  context.fillText("PROFILE CONTACT", 50, 300);
+  return canvas.toBuffer("image/png");
+}
+
+async function makeScannedPdf(imageBytes) {
+  const document = await PDFDocument.create();
+  const page = document.addPage([612, 792]);
+  const image = await document.embedPng(imageBytes);
+  page.drawImage(image, { x: 20, y: 300, width: 572, height: 200 });
+  return Buffer.from(await document.save());
+}
+
+async function makeMixedPdf(imageBytes) {
+  const document = await PDFDocument.create();
+  const scannedPage = document.addPage([612, 792]);
+  const image = await document.embedPng(imageBytes);
+  scannedPage.drawImage(image, { x: 20, y: 300, width: 572, height: 200 });
+  const textPage = document.addPage([612, 792]);
+  textPage.drawText("TEXT LAYER PRESERVED", { x: 40, y: 700, size: 24 });
+  return Buffer.from(await document.save());
+}
 
 function makeTextPdf(
   stream = "BT /F1 20 Tf 72 720 Td (Template Heading) Tj 0 -32 Td /F1 11 Tf (Paragraph text) Tj ET",
@@ -103,28 +140,53 @@ test("HTML templates retain visible structure but discard active script/style co
   assert.doesNotMatch(result.text, /secret/);
 });
 
-test("scanned PDFs and images report when the OCR sidecar is not configured", async () => {
-  const textPdf = await extractAsset(makeTextPdf(), {
-    original_name: "text.pdf",
-    media_type: "application/pdf",
-    role: "reference",
-  });
-  assert.equal(textPdf.status, "text-ready");
-  assert.match(textPdf.text, /Template Heading/);
-  const scannedPdf = await extractAsset(makeTextPdf(""), {
-    original_name: "scan.pdf",
-    media_type: "application/pdf",
-    role: "reference",
-  });
-  assert.equal(scannedPdf.status, "ocr-unavailable");
-
-  const image = await extractAsset(Buffer.from("image"), {
-    original_name: "scan.png",
+test("scanned images and PDF pages use bundled English and Persian OCR without a sidecar", async () => {
+  const imageBytes = makePrintedImage();
+  const imageResult = await extractAsset(imageBytes, {
+    original_name: "canva-sample.png",
     media_type: "image/png",
     role: "reference",
   });
-  assert.equal(image.status, "ocr-unavailable");
-  assert.equal(image.text, "");
+  assert.equal(imageResult.status, "text-ready");
+  assert.match(imageResult.text, /CANVA SAMPLE/);
+  assert.match(imageResult.text, /PROFILE CONTACT/);
+  assert.match(imageResult.text, /بازبینی انسانی/);
+
+  const scannedPdf = await extractAsset(await makeScannedPdf(imageBytes), {
+    original_name: "scanned-sample.pdf",
+    media_type: "application/pdf",
+    role: "content",
+  });
+  assert.equal(scannedPdf.status, "text-ready");
+  assert.match(scannedPdf.text, /CANVA SAMPLE/);
+  assert.match(scannedPdf.text, /صفحه 1/);
+
+  const mixedPdf = await extractAsset(await makeMixedPdf(imageBytes), {
+    original_name: "mixed-sample.pdf",
+    media_type: "application/pdf",
+    role: "reference",
+  });
+  assert.equal(mixedPdf.status, "text-ready");
+  assert.match(mixedPdf.text, /TEXT LAYER PRESERVED/);
+  assert.match(mixedPdf.text, /CANVA SAMPLE/);
+  assert.match(mixedPdf.text, /متن تکمیلی OCR برای 1 صفحه/);
+
+  const persianPdf = await extractAsset(
+    await readFile(
+      new URL(
+        "../samples/internet-template/Resume_Template.pdf",
+        import.meta.url,
+      ),
+    ),
+    {
+      original_name: "persian-resume.pdf",
+      media_type: "application/pdf",
+      role: "reference",
+    },
+  );
+  assert.equal(persianPdf.status, "text-ready");
+  assert.match(persianPdf.text, /خلاصه اجرایی/);
+  assert.match(persianPdf.text, /بازبینی انسانی/);
 });
 
 test("OCR sidecar output is saved with an explicit accuracy caveat", async () => {
@@ -149,7 +211,7 @@ test("OCR sidecar output is saved with an explicit accuracy caveat", async () =>
     });
     assert.equal(result.status, "text-ready");
     assert.match(result.text, /متن فارسی آزمایشی/);
-    assert.match(result.text, /خطای بازشناسی ممکن است وجود داشته باشد/);
+    assert.match(result.text, /نتیجه ممکن است خطا داشته باشد/);
     assert.equal(request.url, "http://ocr.internal/v1/ocr");
     assert.equal(request.options.headers.authorization, "Bearer test-secret");
     assert.ok(request.options.body instanceof FormData);

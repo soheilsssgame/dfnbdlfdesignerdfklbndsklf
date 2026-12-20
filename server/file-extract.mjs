@@ -1,62 +1,76 @@
 import mammoth from "mammoth";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { runLocalOCR } from "./local-ocr.mjs";
 
 const MAX_EXTRACTED_CHARS = 24_000;
 const MAX_PDF_PAGES = 30;
 
-async function runOCR(buffer, asset) {
+function formatOcrResult(result, asset) {
+  const recognized = String(result.text || "")
+    .trim()
+    .slice(0, MAX_EXTRACTED_CHARS);
+  if (!recognized) return { text: "", status: "unsupported" };
+  const pages = Math.min(Number(result.pages) || 1, MAX_PDF_PAGES);
+  const notes = [
+    (result.truncated || result.text.length > MAX_EXTRACTED_CHARS) &&
+      "متن خروجی به سقف ذخیره‌سازی بریده شده است",
+    result.pageLimitApplied && "فقط ۳۰ صفحهٔ نخست فایل پردازش شده است",
+  ].filter(Boolean);
+  const confidence = Number.isFinite(Number(result.confidence))
+    ? `؛ اطمینان تخمینی ${Math.round(result.confidence)}٪`
+    : "";
+  const noteText = notes.length ? ` ${notes.join("؛ ")}.` : "";
+  const engine = result.engine || "Tesseract.js 7 محلی";
+  const language = result.language ? `، زبان ${result.language}` : "";
+  const prefix = `[متن OCR با ${engine}${language} از ${pages} صفحه استخراج شده است${confidence}؛ نتیجه ممکن است خطا داشته باشد و نیازمند بازبینی انسانی است.${noteText}]\n`;
+  return {
+    text: truncate(prefix + recognized),
+    status: asset.role === "template" ? "template-ready" : "text-ready",
+  };
+}
+
+async function runOCR(buffer, asset, pageNumbers) {
   const baseUrl = process.env.OCR_SERVICE_URL?.replace(/\/$/, "");
   const token = process.env.OCR_SHARED_TOKEN;
-  if (!baseUrl || !token) return { text: "", status: "ocr-unavailable" };
-  const form = new FormData();
-  form.append(
-    "file",
-    new Blob([buffer], { type: asset.media_type }),
-    asset.original_name,
-  );
-  let response;
-  try {
-    response = await fetch(`${baseUrl}/v1/ocr`, {
-      method: "POST",
-      headers: { authorization: `Bearer ${token}` },
-      body: form,
-      signal: AbortSignal.timeout(300_000),
-    });
-  } catch (error) {
-    console.error(
-      "OCR service request failed:",
-      error?.name || "unknown error",
+  if (!pageNumbers && baseUrl && token) {
+    const form = new FormData();
+    form.append(
+      "file",
+      new Blob([buffer], { type: asset.media_type }),
+      asset.original_name,
     );
-    return {
-      text: "",
-      status: error instanceof TypeError ? "ocr-unavailable" : "failed",
-    };
+    try {
+      const response = await fetch(`${baseUrl}/v1/ocr`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}` },
+        body: form,
+        signal: AbortSignal.timeout(300_000),
+      });
+      if (response.ok) {
+        const result = await response.json();
+        if (result.text) {
+          return formatOcrResult(
+            { ...result, engine: "PaddleOCR-VL 1.8" },
+            asset,
+          );
+        }
+      }
+      console.warn("Paddle OCR sidecar returned no text; using local OCR.");
+    } catch (error) {
+      console.warn(
+        "Paddle OCR sidecar unavailable; using local OCR:",
+        error?.name || "unknown error",
+      );
+    }
   }
-  if (!response.ok) return { text: "", status: "failed" };
+
   try {
-    const result = await response.json();
-    const recognized = String(result.text || "")
-      .trim()
-      .slice(0, MAX_EXTRACTED_CHARS);
-    if (!recognized) return { text: "", status: "unsupported" };
-    const pages = Math.min(Number(result.pages) || 1, MAX_PDF_PAGES);
-    const note = [
-      result.truncated && "متن خروجی به سقف ذخیره‌سازی بریده شده است",
-      result.pageLimitApplied && "فقط ۳۰ صفحهٔ نخست فایل پردازش شده است",
-    ]
-      .filter(Boolean)
-      .join("؛ ");
-    const noteText = note ? ` ${note}.` : "";
-    const prefix = `[متن OCR با PaddleOCR-VL 1.8 از ${pages} صفحه استخراج شده است؛ خطای بازشناسی ممکن است وجود داشته باشد.${noteText}]\n`;
-    return {
-      text: truncate(prefix + recognized),
-      status: asset.role === "template" ? "template-ready" : "text-ready",
-    };
-  } catch (error) {
-    console.error(
-      "OCR service response could not be read:",
-      error?.name || "unknown error",
+    return formatOcrResult(
+      await runLocalOCR(buffer, asset.media_type, pageNumbers),
+      asset,
     );
+  } catch (error) {
+    console.error("Local OCR failed:", error?.name || "unknown error");
     return { text: "", status: "failed" };
   }
 }
@@ -153,7 +167,7 @@ async function extractPdf(buffer) {
     const pageCount = Math.min(document.numPages, MAX_PDF_PAGES);
     const pageSummaries = [];
     let scannedPages = 0;
-    let pagesNeedingOcr = 0;
+    const pagesNeedingOcr = [];
     let characterBudget = MAX_EXTRACTED_CHARS;
     for (let pageNumber = 1; pageNumber <= pageCount; pageNumber++) {
       const page = await document.getPage(pageNumber);
@@ -174,10 +188,10 @@ async function extractPdf(buffer) {
       const lines = parsePdfLineItems(content.items);
       if (!lines.length) {
         scannedPages += 1;
-        pagesNeedingOcr += 1;
+        pagesNeedingOcr.push(pageNumber);
         continue;
       }
-      if (hasBrokenGlyphs) pagesNeedingOcr += 1;
+      if (hasBrokenGlyphs) pagesNeedingOcr.push(pageNumber);
       const fontSizes = lines.map((line) => line.size).sort((a, b) => a - b);
       const medianSize = fontSizes[Math.floor(fontSizes.length / 2)] || 10;
       const text = lines
@@ -213,7 +227,8 @@ async function extractPdf(buffer) {
       text: pageSummaries.join("\n\n"),
       pages: document.numPages,
       scannedPages,
-      pagesNeedingOcr,
+      pagesNeedingOcr: pagesNeedingOcr.length,
+      pagesNeedingOcrNumbers: pagesNeedingOcr,
       status: pageSummaries.length ? "text-ready" : "unsupported",
     };
   } finally {
@@ -269,23 +284,31 @@ export async function extractAsset(buffer, asset) {
     try {
       const result = await extractPdf(buffer);
       if (!result.text) return await runOCR(buffer, asset);
-      const scanNote =
-        result.pagesNeedingOcr > 0 ? await runOCR(buffer, asset) : null;
-      if (scanNote?.text) return scanNote;
+      const scanNote = result.pagesNeedingOcr
+        ? await runOCR(buffer, asset, result.pagesNeedingOcrNumbers)
+        : null;
       const templateNote =
         asset.role === "template"
           ? "[قالب PDF متنی؛ عنوان‌های دارای قلم بزرگ، ترتیب خطوط و اندازه صفحه تخمین زده شده‌اند. جایگاه‌یابی دقیق، عناصر گرافیکی و صفحات اسکن‌شده ممکن است استخراج نشده باشند.]\n"
           : "";
       const pageLimitNote =
         result.pages > MAX_PDF_PAGES
-          ? `[فقط ${MAX_PDF_PAGES} صفحهٔ نخست از ${result.pages} صفحه پردازش شده است.]\\n`
+          ? `[فقط ${MAX_PDF_PAGES} صفحهٔ نخست از ${result.pages} صفحه پردازش شده است.]\n`
           : "";
-      const scannedPageNote = scanNote
-        ? `[توجه: ${scanNote.status === "ocr-unavailable" ? "سرویس OCR فعال نیست" : "OCR صفحه‌های ناقص در دسترس نبود"}؛ ${result.pagesNeedingOcr} صفحه خالی یا دارای نویسهٔ خراب تشخیص داده شد.]\n`
+      const scannedPageNote =
+        scanNote && !scanNote.text
+          ? `[توجه: OCR برای ${result.pagesNeedingOcr} صفحهٔ خالی یا دارای نویسهٔ خراب موفق نشد.]\n`
+          : "";
+      const supplementalOcr = scanNote?.text
+        ? `\n\n[متن تکمیلی OCR برای ${result.pagesNeedingOcr} صفحهٔ ناقص]\n${scanNote.text}`
         : "";
       return {
         text: truncate(
-          templateNote + pageLimitNote + scannedPageNote + result.text,
+          templateNote +
+            pageLimitNote +
+            scannedPageNote +
+            result.text +
+            supplementalOcr,
         ),
         status: asset.role === "template" ? "template-ready" : "text-ready",
       };
