@@ -57,6 +57,41 @@ const defaultDesign = {
     { id: "ink", name: "متن اصلی", value: "#252B40" },
   ],
 };
+function applyPdfTemplatePalette(design, extractedText) {
+  const match = extractedText?.match(
+    /\[rolenegar-template-style:(\{[^\]]+\})\]/,
+  );
+  if (!match) return design;
+  try {
+    const profile = JSON.parse(match[1]);
+    if (
+      ![profile.background, profile.primary, profile.accent].every((color) =>
+        /^#[0-9A-F]{6}$/i.test(color || ""),
+      )
+    )
+      return design;
+    const base = design || defaultDesign;
+    const values = {
+      primary: profile.primary,
+      secondary: profile.primary,
+      accent: profile.accent,
+      surface: profile.background,
+      ink: "#26332B",
+    };
+    return {
+      ...base,
+      colors: defaultDesign.colors.map((color) => ({
+        ...color,
+        value:
+          values[color.id] ||
+          base.colors?.find((item) => item.id === color.id)?.value ||
+          color.value,
+      })),
+    };
+  } catch {
+    return design;
+  }
+}
 function projectPayload(project) {
   return {
     title: project.title,
@@ -479,6 +514,10 @@ function App() {
               };
             return {
               ...project,
+              design:
+                asset.role === "template"
+                  ? applyPdfTemplatePalette(project.design, asset.extractedText)
+                  : project.design,
               references: [
                 ...(project.references || []).filter(
                   (reference) => reference.id !== asset.id,
@@ -504,7 +543,12 @@ function App() {
               "فایل ذخیره شد، اما متن یا layout از این قالب استخراج نمی‌شود.",
             failed: "فایل ذخیره شد، اما استخراج ساختار آن شکست خورد.",
           }[asset.processingStatus] || "فایل در فضای امن پروژه ذخیره شد.";
-        setNotice(`«${asset.name}»: ${statusMessage}`);
+        const styleNotice =
+          asset.role === "template" &&
+          asset.extractedText?.includes("[rolenegar-template-style:")
+            ? " پالت رنگ و ستون‌بندی تقریبی قالب برای پیش‌نمایش و Word ثبت شد."
+            : "";
+        setNotice(`«${asset.name}»: ${statusMessage}${styleNotice}`);
       } catch (error) {
         if (reservedAssetId) {
           try {
@@ -678,16 +722,50 @@ function App() {
         import("docx"),
       ]);
       if (!active) return;
+      const templateAsset = active.references?.find(
+        (asset) => asset.role === "template" && asset.extractedText,
+      );
+      let templateProfile = null;
+      const profileMatch = templateAsset?.extractedText?.match(
+        /\[rolenegar-template-style:(\{[^\]]+\})\]/,
+      );
+      if (profileMatch) {
+        try {
+          templateProfile = {
+            ...JSON.parse(profileMatch[1]),
+            templateText: templateAsset.extractedText,
+          };
+        } catch {
+          templateProfile = null;
+        }
+      }
       const logoData = await getLogoDataUrl(active);
       const doc = await createWordDocument(
         active,
         logoData,
         active.logoName || "",
         active.design || defaultDesign,
+        templateProfile,
       );
       const blob = await Packer.toBlob(doc);
       downloadBlob(blob, `${safeName(active.docTitle)}.docx`);
-      setNotice("فایل Word قابل ویرایش آماده شد.");
+      const resumeContent = /رزومه|نام\s*[:：]|خلاصه|سوابق شغلی|تجربه/i.test(
+        `${active.docTitle || ""}\n${active.content || ""}`,
+      );
+      const resumeLayout = !!templateProfile && resumeContent;
+      const oldPdfTemplate =
+        resumeContent &&
+        templateAsset &&
+        (templateAsset.type === "application/pdf" ||
+          /\.pdf$/i.test(templateAsset.name || "")) &&
+        !templateProfile;
+      setNotice(
+        resumeLayout && templateProfile
+          ? "فایل Word با رنگ‌ها و ستون‌بندی استخراج‌شده از قالب مرجع آماده شد؛ متن و اجزای سند قابل ویرایش‌اند."
+          : oldPdfTemplate
+            ? "قالب PDF قدیمی است و پروفایل رنگ/چیدمان ندارد؛ فایل قالب را دوباره بارگذاری کن و خروجی بگیر."
+            : "فایل Word قابل ویرایش آماده شد.",
+      );
       setShowExport(false);
     } catch (e) {
       console.error(e);

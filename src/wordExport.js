@@ -11,7 +11,390 @@ import {
   WidthType,
   BorderStyle,
   VerticalAlign,
+  TableLayoutType,
 } from "docx";
+
+const RESUME_SECTIONS =
+  /^(?:خلاصه(?: اجرایی)?|سوابق شغلی|تجربه(?:ٔ|‌)?\s*(?:نمونه|(?:های|‌های)?(?: کاری| حرفه‌ای| شغلی))?|تحصیلات|سوابق تحصیلی|پروژه‌ها|دستاوردها|گواهینامه‌ها|افتخارات|مهارت(?:‌های)?(?: تخصصی| نرم)?|توانمندی‌ها|زبان‌ها|اطلاعات تماس|اطلاعات تکمیلی|دوره‌ها)(?:\s*[:：])?$/i;
+const SIDEBAR_SECTIONS = /^(?:مهارت|توانمندی|زبان|اطلاعات تماس)/i;
+const SVG_FALLBACK_PNG = Uint8Array.from(
+  atob(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/7Z0AAAAASUVORK5CYII=",
+  ),
+  (character) => character.charCodeAt(0),
+);
+const NO_TABLE_BORDERS = Object.fromEntries(
+  ["top", "bottom", "left", "right", "insideHorizontal", "insideVertical"].map(
+    (edge) => [edge, { style: BorderStyle.NIL, size: 0, color: "FFFFFF" }],
+  ),
+);
+
+function parseResumeContent(content) {
+  const data = { name: "", role: "", contact: [], sections: [] };
+  let current = null;
+  for (const rawLine of String(content || "").split("\n")) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const heading = line.match(/^#{1,3}\s+(.+)$/)?.[1]?.trim();
+    const keyValue = line.match(/^([^:：]{2,24})\s*[:：]\s*(.+)$/);
+    const label = keyValue?.[1].replace(/\s/g, "");
+    const value = keyValue?.[2].trim();
+    if (keyValue && /^(?:نام|نام‌و‌نام‌خانوادگی|نام‌کامل)$/.test(label)) {
+      data.name = value;
+      continue;
+    }
+    if (
+      keyValue &&
+      /^(?:عنوانشغلی|عنوان‌شغلی|عنوانتخصصی|عنوان‌تخصصی|سمت|عنوان)$/.test(label)
+    ) {
+      if (/^رزومه|^نمونه/i.test(value)) continue;
+      data.role = value;
+      continue;
+    }
+    if (
+      keyValue &&
+      /^(?:شهر|محل‌سکونت|آدرس|تلفن|موبایل|تماس|ایمیل|پست‌الکترونیک|وب‌سایت|لینکدین)$/.test(
+        label,
+      )
+    ) {
+      data.contact.push({ label: keyValue[1].trim(), value });
+      continue;
+    }
+    if (/^نمونه(?:ٔ|‌)?\s*(?:آزمایشی|ساختگی)/.test(line)) continue;
+    const candidateHeading = heading || line.replace(/^[-•*]\s*/, "");
+    if (RESUME_SECTIONS.test(candidateHeading)) {
+      current = { title: candidateHeading.replace(/[:：]$/, ""), lines: [] };
+      data.sections.push(current);
+      continue;
+    }
+    if (!heading && keyValue && /^(?:نمونهٔ آزمایشی|نمونه|رزومه)$/.test(label))
+      continue;
+    if (!current) {
+      current = { title: "اطلاعات تکمیلی", lines: [] };
+      data.sections.push(current);
+    }
+    current.lines.push(line.replace(/^[-*]\s+/, "• "));
+  }
+  if (!data.name) data.name = "[نام و نام‌خانوادگی]";
+  if (!data.role) data.role = "[عنوان تخصصی]";
+  return data;
+}
+
+function makeResumeParagraph(
+  text,
+  {
+    size = 20,
+    color = "343A36",
+    bold = false,
+    before = 0,
+    after = 85,
+    center = false,
+    left = false,
+    borderColor,
+  } = {},
+) {
+  const value = String(text || "");
+  return new Paragraph({
+    alignment: center
+      ? AlignmentType.CENTER
+      : left
+        ? AlignmentType.LEFT
+        : AlignmentType.RIGHT,
+    bidirectional: !left,
+    keepLines: true,
+    spacing: { before, after, line: 280 },
+    ...(borderColor
+      ? {
+          border: {
+            bottom: {
+              style: BorderStyle.SINGLE,
+              size: 5,
+              color: borderColor,
+              space: 7,
+            },
+          },
+        }
+      : {}),
+    children: [
+      new TextRun({
+        text: value,
+        rightToLeft: !left,
+        font: "Vazirmatn Variable",
+        size,
+        color: color.replace(/^#/, "").toUpperCase(),
+        bold,
+      }),
+    ],
+  });
+}
+
+function makeResumeTimelineRow(line, profile) {
+  const date = line.match(
+    /((?:(?:13|14|19|20|۱۳|۱۴|۱۹|۲۰)[\d۰-۹]{2})\s*(?:تا|[-–—])\s*(?:(?:13|14|19|20|۱۳|۱۴|۱۹|۲۰)[\d۰-۹]{2}|تاکنون|اکنون|حال))/,
+  )?.[1];
+  if (!date) return null;
+  const details = line
+    .replace(date, "")
+    .replace(/[—–|·]\s*$/, "")
+    .trim();
+  return new Table({
+    width: { size: 100, type: WidthType.PERCENTAGE },
+    columnWidths: [5600, 2000],
+    layout: TableLayoutType.FIXED,
+    visuallyRightToLeft: true,
+    borders: NO_TABLE_BORDERS,
+    rows: [
+      new TableRow({
+        children: [
+          new TableCell({
+            width: { size: 5600, type: WidthType.DXA },
+            margins: { top: 30, bottom: 30, left: 60, right: 60 },
+            children: [
+              makeResumeParagraph(details, {
+                size: 19,
+                color: profile.primary,
+                bold: true,
+                after: 35,
+              }),
+            ],
+          }),
+          new TableCell({
+            width: { size: 2000, type: WidthType.DXA },
+            margins: { top: 30, bottom: 30, left: 40, right: 40 },
+            children: [
+              makeResumeParagraph(date, {
+                size: 16,
+                color: profile.accent,
+                bold: true,
+                left: true,
+                after: 35,
+              }),
+            ],
+          }),
+        ],
+      }),
+    ],
+  });
+}
+
+function buildResumeSection(section, profile) {
+  const accent = profile.accent;
+  const primary = profile.primary;
+  const children = [
+    makeResumeParagraph(section.title, {
+      size: 29,
+      color: primary,
+      bold: true,
+      before: 180,
+      after: 130,
+      borderColor: "D4DDD7",
+    }),
+  ];
+  for (const line of section.lines) {
+    const bullet = /^[•*-]\s*/.test(line);
+    if (!bullet) {
+      const timeline = makeResumeTimelineRow(line, profile);
+      if (timeline) {
+        children.push(timeline);
+        continue;
+      }
+    }
+    children.push(
+      makeResumeParagraph(bullet ? line.replace(/^[•*-]\s*/, "") : line, {
+        size: 20,
+        color: "343A36",
+        before: bullet ? 10 : 25,
+        after: 75,
+      }),
+    );
+    if (bullet) {
+      children.push(
+        makeResumeParagraph("●", {
+          size: 10,
+          color: accent,
+          after: 0,
+        }),
+      );
+    }
+  }
+  return children;
+}
+
+function createReferenceStyledResume(project, profile) {
+  const parsed = parseResumeContent(project.content);
+  const sideSections = parsed.sections.filter((section) =>
+    SIDEBAR_SECTIONS.test(section.title),
+  );
+  const mainSections = parsed.sections.filter(
+    (section) => !SIDEBAR_SECTIONS.test(section.title),
+  );
+  const sidebarChildren = [];
+  const portraitSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="180" height="180" viewBox="0 0 180 180"><circle cx="90" cy="90" r="86" fill="#E8F0E8"/><circle cx="90" cy="90" r="84" fill="none" stroke="#FFFFFF" stroke-width="4"/><text x="90" y="99" text-anchor="middle" font-family="Arial" font-size="22" fill="${profile.primary}">عکس</text></svg>`;
+  sidebarChildren.push(
+    new Paragraph({
+      alignment: AlignmentType.CENTER,
+      spacing: { after: 180 },
+      children: [
+        new ImageRun({
+          data: new TextEncoder().encode(portraitSvg),
+          transformation: { width: 102, height: 102 },
+          type: "svg",
+          fallback: { data: SVG_FALLBACK_PNG, type: "png" },
+          altText: {
+            title: "جایگاه تصویر",
+            description: "تصویر کاربر در قالب مرجع",
+          },
+        }),
+      ],
+    }),
+    makeResumeParagraph(parsed.name, {
+      size: 34,
+      color: profile.primary,
+      bold: true,
+      center: true,
+      after: 70,
+    }),
+    makeResumeParagraph(parsed.role, {
+      size: 20,
+      color: profile.accent,
+      center: true,
+      after: 260,
+    }),
+    makeResumeParagraph("اطلاعات تماس", {
+      size: 24,
+      color: profile.primary,
+      bold: true,
+      after: 100,
+      borderColor: "A8BFB0",
+    }),
+  );
+  const contactRows = parsed.contact.length
+    ? parsed.contact
+    : [
+        { label: "شهر", value: "[شهر]" },
+        { label: "تلفن", value: "[تلفن]" },
+        { label: "ایمیل", value: "[ایمیل]" },
+      ];
+  for (const item of contactRows) {
+    sidebarChildren.push(
+      makeResumeParagraph(`${item.label}: ${item.value}`, {
+        size: 17,
+        color: profile.primary,
+        after: 95,
+      }),
+    );
+  }
+  for (const section of sideSections) {
+    sidebarChildren.push(
+      makeResumeParagraph(section.title, {
+        size: 24,
+        color: profile.primary,
+        bold: true,
+        before: 250,
+        after: 100,
+        borderColor: "A8BFB0",
+      }),
+    );
+    for (const line of section.lines) {
+      sidebarChildren.push(
+        makeResumeParagraph(`●  ${line.replace(/^[•*-]\s*/, "")}`, {
+          size: 18,
+          color: profile.primary,
+          after: 120,
+        }),
+        makeResumeParagraph("━━━━━━━━", {
+          size: 11,
+          color: profile.accent,
+          after: 90,
+        }),
+      );
+    }
+  }
+  if (!sideSections.some((section) => /مهارت|توانمندی/.test(section.title))) {
+    sidebarChildren.push(
+      makeResumeParagraph("مهارت‌های تخصصی", {
+        size: 24,
+        color: profile.primary,
+        bold: true,
+        before: 250,
+        after: 100,
+        borderColor: "A8BFB0",
+      }),
+      makeResumeParagraph("[مهارت‌ها از متن سند استخراج نشد]", {
+        size: 17,
+        color: profile.primary,
+        after: 120,
+      }),
+    );
+  }
+
+  const mainChildren = mainSections.flatMap((section) =>
+    buildResumeSection(section, profile),
+  );
+  if (!mainChildren.length) {
+    mainChildren.push(
+      makeResumeParagraph(project.docTitle || "رزومه", {
+        size: 34,
+        color: profile.primary,
+        bold: true,
+      }),
+      makeResumeParagraph(project.content, { size: 20 }),
+    );
+  }
+
+  const sidebarWidth = Math.round(11906 * profile.sidebarRatio);
+  const mainWidth = 11906 - sidebarWidth;
+  const cellMargins = { top: 440, bottom: 420, left: 280, right: 280 };
+  const sidebarCell = new TableCell({
+    width: { size: sidebarWidth, type: WidthType.DXA },
+    verticalAlign: VerticalAlign.TOP,
+    margins: cellMargins,
+    shading: { fill: profile.background.replace(/^#/, "").toUpperCase() },
+    children: sidebarChildren,
+  });
+  const mainCell = new TableCell({
+    width: { size: mainWidth, type: WidthType.DXA },
+    verticalAlign: VerticalAlign.TOP,
+    margins: { top: 440, bottom: 420, left: 440, right: 440 },
+    children: mainChildren,
+  });
+  const row = new TableRow({
+    cantSplit: false,
+    children: [sidebarCell, mainCell],
+  });
+  const table = new Table({
+    width: { size: 100, type: WidthType.PERCENTAGE },
+    columnWidths: [sidebarWidth, mainWidth],
+    layout: TableLayoutType.FIXED,
+    visuallyRightToLeft: profile.sidebarSide !== "left",
+    borders: NO_TABLE_BORDERS,
+    rows: [row],
+  });
+  return new Document({
+    creator: "نقش‌نگار",
+    title: project.docTitle || parsed.name,
+    description: "رزومهٔ قابل‌ویرایش با برداشت رنگ و ستون‌بندی از قالب مرجع",
+    styles: {
+      default: {
+        document: {
+          run: { font: "Vazirmatn Variable", size: 20, rightToLeft: true },
+          paragraph: { bidirectional: true },
+        },
+      },
+    },
+    sections: [
+      {
+        properties: {
+          page: {
+            size: { width: 11906, height: 16838 },
+            margin: { top: 0, right: 0, bottom: 0, left: 0 },
+          },
+        },
+        children: [table],
+      },
+    ],
+  });
+}
 
 /** Build a native OOXML Word document from the lightweight markdown-like content model. */
 export async function createWordDocument(
@@ -19,7 +402,33 @@ export async function createWordDocument(
   logo = "",
   logoName = "",
   brand = {},
+  templateProfile = null,
 ) {
+  const isResumeTemplate = /رزومه|سوابق شغلی|مهارت(?:های|‌های) تخصصی/i.test(
+    templateProfile?.templateText || "",
+  );
+  const isResumeContent = /رزومه|نام\s*[:：]|خلاصه|سوابق شغلی|تجربه/i.test(
+    `${project.docTitle || ""}\n${project.content || ""}`,
+  );
+  if (templateProfile && isResumeTemplate && isResumeContent) {
+    const colors = {
+      background: /^#[\da-f]{6}$/i.test(templateProfile.background || "")
+        ? templateProfile.background.toUpperCase()
+        : "#E6F0E9",
+      primary: /^#[\da-f]{6}$/i.test(templateProfile.primary || "")
+        ? templateProfile.primary.toUpperCase()
+        : "#214B32",
+      accent: /^#[\da-f]{6}$/i.test(templateProfile.accent || "")
+        ? templateProfile.accent.toUpperCase()
+        : "#168A4A",
+      sidebarSide: templateProfile.sidebarSide === "left" ? "left" : "right",
+      sidebarRatio: Math.max(
+        0.24,
+        Math.min(0.46, Number(templateProfile.sidebarRatio) || 0.36),
+      ),
+    };
+    return createReferenceStyledResume(project, colors);
+  }
   const brandColor = (id, fallback) => {
     const value = brand.colors?.find((color) => color.id === id)?.value;
     return /^#[0-9A-F]{6}$/i.test(value || "")

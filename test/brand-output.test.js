@@ -37,6 +37,42 @@ test("branded HTML uses the selected identity and keeps text safely escaped", ()
   assert.match(html, /data:image\/png;base64,aGVsbG8=/);
 });
 
+test("resume PDF profile drives the screen, print, and HTML document layout", () => {
+  const profile = {
+    background: "#C8D8D0",
+    primary: "#104818",
+    accent: "#00A038",
+    sidebarSide: "right",
+    sidebarRatio: 0.36,
+  };
+  const html = buildBrandedHtml(
+    {
+      docTitle: "رزومه نمونه",
+      content:
+        "نام: سارا نمونه\nعنوان شغلی: طراح محصول\n# خلاصه اجرایی\nمتن معرفی\n# توانمندی‌ها\n- طراحی تجربه کاربر",
+      references: [
+        {
+          role: "template",
+          extractedText: `[rolenegar-template-style:${JSON.stringify(profile)}]\nرزومه سوابق شغلی مهارتهای تخصصی`,
+        },
+      ],
+    },
+    {},
+    "",
+    { arabic: "data:font/woff2;base64,YWJj" },
+  );
+  assert.match(html, /grid-template-columns:36% 64%/);
+  assert.match(html, /background:#C8D8D0/);
+  assert.match(html, /color:#104818/);
+  assert.match(html, /background:#00A038/);
+  assert.match(html, /<aside class="resume-sidebar">/);
+  assert.match(html, /<main class="resume-main">/);
+  assert.match(html, /سارا نمونه/);
+  assert.match(html, /طراحی تجربه کاربر/);
+  assert.match(html, /@media print/);
+  assert.match(html, /@font-face/);
+});
+
 test("unsafe identity values fall back and TXT retains brand text", () => {
   const tokens = brandTokens({
     font: "<script>",

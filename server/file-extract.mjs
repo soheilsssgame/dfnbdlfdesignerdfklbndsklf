@@ -1,6 +1,7 @@
 import mammoth from "mammoth";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { runLocalOCR } from "./local-ocr.mjs";
+import { inferPdfTemplateStyle } from "./pdf-style.mjs";
 
 const MAX_EXTRACTED_CHARS = 24_000;
 const MAX_PDF_PAGES = 30;
@@ -282,8 +283,19 @@ export async function extractAsset(buffer, asset) {
   }
   if (extension === "pdf" || asset.media_type === "application/pdf") {
     try {
+      const visualStyle =
+        asset.role === "template"
+          ? await inferPdfTemplateStyle(buffer).catch(() => null)
+          : null;
+      const stylePrefix = visualStyle
+        ? `[rolenegar-template-style:${JSON.stringify(visualStyle)}]\n`
+        : "";
+      const withStyle = (result) =>
+        visualStyle
+          ? { ...result, text: truncate(stylePrefix + result.text) }
+          : result;
       const result = await extractPdf(buffer);
-      if (!result.text) return await runOCR(buffer, asset);
+      if (!result.text) return withStyle(await runOCR(buffer, asset));
       const scanNote = result.pagesNeedingOcr
         ? await runOCR(buffer, asset, result.pagesNeedingOcrNumbers)
         : null;
@@ -304,7 +316,8 @@ export async function extractAsset(buffer, asset) {
         : "";
       return {
         text: truncate(
-          templateNote +
+          stylePrefix +
+            templateNote +
             pageLimitNote +
             scannedPageNote +
             result.text +

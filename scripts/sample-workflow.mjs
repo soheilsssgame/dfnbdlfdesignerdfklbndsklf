@@ -28,13 +28,27 @@ assert.equal(template.status, "template-ready");
 assert.match(template.text, /خلاصه اجرایی/);
 assert.match(template.text, /سوابق شغلی/);
 assert.match(template.text, /مهارتهای تخصصی/);
+const profileMatch = template.text.match(
+  /\[rolenegar-template-style:(\{[^\]]+\})\]/,
+);
+assert.ok(profileMatch, "PDF design palette/layout profile was not extracted");
+const templateProfile = {
+  ...JSON.parse(profileMatch[1]),
+  templateText: template.text,
+};
 
 const sampleText = await readFile(sourcePath, "utf8");
-const document = await createWordDocument({
-  docTitle: "رزومهٔ آزمون فارسی",
-  subtitle: "نمونه ساختگی — خروجی آزمایشی نقش‌نگار",
-  content: sampleText,
-});
+const document = await createWordDocument(
+  {
+    docTitle: "رزومهٔ آزمون فارسی",
+    subtitle: "نمونه ساختگی — خروجی آزمایشی نقش‌نگار",
+    content: sampleText,
+  },
+  "",
+  "",
+  {},
+  templateProfile,
+);
 const docx = await Packer.toBuffer(document);
 assert.ok(docx.length > 2_000);
 await mkdir(dirname(outputPath), { recursive: true });
@@ -45,7 +59,14 @@ console.log(
     extractedCharacters: template.text.length,
     generatedDocument: "samples/output/نمونه-رزومه.docx",
     generatedBytes: docx.length,
+    visualProfile: {
+      background: templateProfile.background,
+      primary: templateProfile.primary,
+      accent: templateProfile.accent,
+      sidebarSide: templateProfile.sidebarSide,
+      sidebarRatio: templateProfile.sidebarRatio,
+    },
     notice:
-      "DOCX is sample content rendered by the app exporter, not AI-generated.",
+      "Styled two-column DOCX rendered by the same app exporter used in the UI; sample text is not AI-generated and the output is not pixel-identical to the PDF.",
   }),
 );

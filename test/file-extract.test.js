@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { after, test } from "node:test";
 import { createCanvas } from "@napi-rs/canvas";
 import { PDFDocument } from "pdf-lib";
+import mammoth from "mammoth";
 import { Document, ImageRun, Packer, Paragraph } from "docx";
 import { createWordDocument } from "../src/wordExport.js";
 import { closeLocalOcrWorkers } from "../server/local-ocr.mjs";
@@ -123,6 +124,7 @@ test("text PDF template extraction records page structure and heading hierarchy"
   assert.match(result.text, /صفحه 1/);
   assert.match(result.text, /Template Heading/);
   assert.match(result.text, /Paragraph text/);
+  assert.doesNotMatch(result.text, /rolenegar-template-style/);
 });
 
 test("HTML templates retain visible structure but discard active script/style contents", async () => {
@@ -187,6 +189,66 @@ test("scanned images and PDF pages use bundled English and Persian OCR without a
   assert.equal(persianPdf.status, "text-ready");
   assert.match(persianPdf.text, /خلاصه اجرایی/);
   assert.match(persianPdf.text, /بازبینی انسانی/);
+});
+
+test("PDF reference palette and columns reach the actual editable Word exporter", async () => {
+  const template = await extractAsset(
+    await readFile(
+      new URL(
+        "../samples/internet-template/Resume_Template.pdf",
+        import.meta.url,
+      ),
+    ),
+    {
+      original_name: "Resume_Template.pdf",
+      media_type: "application/pdf",
+      role: "template",
+    },
+  );
+  const match = template.text.match(
+    /\[rolenegar-template-style:(\{[^\]]+\})\]/,
+  );
+  assert.ok(match, "PDF extraction should persist the measured visual profile");
+  const profile = { ...JSON.parse(match[1]), templateText: template.text };
+  assert.equal(profile.background, "#C8D8D0");
+  assert.equal(profile.primary, "#104818");
+  assert.equal(profile.accent, "#00A038");
+  assert.equal(profile.sidebarSide, "right");
+  assert.equal(profile.sidebarRatio, 0.36);
+
+  const document = await createWordDocument(
+    {
+      docTitle: "رزومهٔ نمونه",
+      subtitle: "",
+      content: await readFile(
+        new URL("../samples/sample-copy-fa.txt", import.meta.url),
+        "utf8",
+      ),
+    },
+    "",
+    "",
+    {},
+    profile,
+  );
+  const table = document.documentWrapper.document.body.root.find(
+    (element) => element.rootKey === "w:tbl",
+  );
+  assert.ok(table, "resume should use a two-column layout table");
+  assert.equal(table.columnWidths[0], Math.round(11906 * 0.36));
+  assert.ok(
+    table.root[0].root.some((element) => element.rootKey === "w:bidiVisual"),
+  );
+  const [sidebar, main] = table.rows[0].options.children;
+  assert.equal(sidebar.options.shading.fill, "C8D8D0");
+  assert.equal(main.options.shading, undefined);
+
+  const buffer = await Packer.toBuffer(document);
+  assert.ok(buffer.length > 8_000);
+  const extracted = await mammoth.extractRawText({ buffer });
+  assert.match(extracted.value, /سارا نمونه/);
+  assert.match(extracted.value, /طراح محصول دیجیتال/);
+  assert.match(extracted.value, /طراحی جریان کار و وایرفریم/);
+  assert.doesNotMatch(extracted.value, /اطلاعات کاملاً ساختگی/);
 });
 
 test("OCR sidecar output is saved with an explicit accuracy caveat", async () => {
