@@ -25,10 +25,12 @@ jobs:
           cache: npm
       - name: Install locked dependencies
         run: npm ci
-      - name: Run tests and build web client
+      - name: Run tests, sample document flow and build web client
         run: |
           npm test
+          npm run sample:workflow
           npm run build
+          npm audit
       - name: Build Windows setup executable
         run: npm run desktop:dist:win
       - name: Verify installer exists
@@ -38,6 +40,20 @@ jobs:
           if (-not $installer) { throw "No Windows installer was created." }
           if ($installer.Length -lt 20MB) { throw "Installer is unexpectedly small ($($installer.Length) bytes)." }
           Write-Host "Built $($installer.Name), $($installer.Length) bytes"
+      - name: Install and launch the desktop app
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem artifacts/desktop -Filter "*.exe" | Select-Object -First 1
+          $installPath = Join-Path $env:RUNNER_TEMP "RNSmoke"
+          $install = Start-Process -FilePath $installer.FullName -ArgumentList @("/S", "/D=$installPath") -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "Installer exited with $($install.ExitCode)." }
+          $app = Join-Path $installPath "RoleNegarStudio.exe"
+          if (-not (Test-Path $app)) { throw "Installed application was not found." }
+          $process = Start-Process -FilePath $app -ArgumentList @("--disable-gpu") -PassThru
+          Start-Sleep -Seconds 8
+          $process.Refresh()
+          if ($process.HasExited) { throw "Desktop app exited during startup smoke test." }
+          Stop-Process -Id $process.Id -Force
       - name: Upload installer
         uses: actions/upload-artifact@v4
         with:
