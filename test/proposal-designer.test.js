@@ -56,6 +56,27 @@ test("DOCX export honors the persisted orientation and spacing profile", async (
   assert.match(xml, /w:w="11906" w:h="16838" w:orient="landscape"/);
 });
 
+test("square reference geometry is preserved in HTML and Word exports", async () => {
+  const project = { docTitle: "گزارش", content: "# خلاصه\nمتن" };
+  const brand = {
+    font: "Vazirmatn",
+    colors: [],
+    templateProfile: {
+      composition: "single-column",
+      pageOrientation: "square",
+      density: "airy",
+      sectionTreatment: "rule",
+    },
+  };
+  const html = buildBrandedHtml(project, brand);
+  assert.ok(html.includes("@page cover{size:210mm 210mm"));
+  assert.ok(html.includes("width:210mm;height:210mm"));
+  const document = await createWordDocument(project, "", "", brand);
+  const archive = await JSZip.loadAsync(await Packer.toBuffer(document));
+  const xml = await archive.file("word/document.xml").async("string");
+  assert.match(xml, /w:w="11906" w:h="11906"/);
+});
+
 test("proposal DOCX uses editable branded color-block cover instead of a pasted reference image", async () => {
   const profile = {
     background: "#30A8E0",

@@ -179,6 +179,32 @@ test("white-background Canva-style proposals retain their measured palette", asy
   assert.match(measured.accent, /^#[\da-f]{6}$/i);
 });
 
+test("square proposal references are measured as square rather than landscape", async () => {
+  const source = await PDFDocument.create();
+  const page = source.addPage([595.32, 595.32]);
+  page.drawRectangle({
+    x: 0,
+    y: 0,
+    width: 595.32,
+    height: 595.32,
+    color: rgb(0.94, 0.25, 0.31),
+  });
+  page.drawText("Square reference cover", {
+    x: 80,
+    y: 280,
+    size: 22,
+    color: rgb(1, 1, 1),
+  });
+  const extracted = await extractAsset(Buffer.from(await source.save()), {
+    original_name: "square-reference.pdf",
+    media_type: "application/pdf",
+    role: "template",
+  });
+  const profile = extracted.text.match(/\[rolenegar-template-style:(\{.*\})\]/);
+  assert.ok(profile);
+  assert.equal(JSON.parse(profile[1]).pageRatio, "square");
+});
+
 test("HTML templates retain visible structure but discard active script/style contents", async () => {
   const result = await extractAsset(
     Buffer.from("<h1>Style</h1><script>secret()</script><p>Content</p>"),

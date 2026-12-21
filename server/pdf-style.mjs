@@ -162,7 +162,12 @@ function paletteFromPixels(data, width, height) {
     sidebarSide,
     sidebarRatio,
     layoutType: band ? "sidebar" : "single-column",
-    pageRatio: height > width ? "A4 portrait" : "landscape",
+    pageRatio:
+      Math.abs(width - height) / Math.max(width, height) <= 0.03
+        ? "square"
+        : height > width
+          ? "portrait"
+          : "landscape",
     source: "measured",
   };
 }

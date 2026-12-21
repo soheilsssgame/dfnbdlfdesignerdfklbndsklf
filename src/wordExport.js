@@ -494,9 +494,17 @@ export async function createWordDocument(
     Math.min(1.25, Number(layoutProfile.whitespaceScale) || 1),
   );
   const pageWidth =
-    layoutOrientation === PageOrientation.LANDSCAPE ? 16838 : 11906;
+    layoutProfile.pageOrientation === "square"
+      ? 11906
+      : layoutOrientation === PageOrientation.LANDSCAPE
+        ? 16838
+        : 11906;
   const pageHeight =
-    layoutOrientation === PageOrientation.LANDSCAPE ? 11906 : 16838;
+    layoutProfile.pageOrientation === "square"
+      ? 11906
+      : layoutOrientation === PageOrientation.LANDSCAPE
+        ? 11906
+        : 16838;
   const palette = (templateProfile?.palette || []).filter((color) =>
     /^#[0-9a-f]{6}$/i.test(color || ""),
   );

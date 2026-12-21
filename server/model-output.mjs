@@ -8,7 +8,7 @@ const COLOR_SLOTS = new Set([
 const FONT_OPTIONS = new Set(["Vazirmatn", "Tahoma", "Arial"]);
 const TEMPLATE_PROFILE_OPTIONS = {
   composition: new Set(["sidebar", "two-column", "single-column", "editorial"]),
-  pageOrientation: new Set(["portrait", "landscape"]),
+  pageOrientation: new Set(["portrait", "landscape", "square"]),
   density: new Set(["airy", "balanced", "compact"]),
   coverStyle: new Set(["minimal", "split", "full-bleed", "none"]),
   headerStyle: new Set(["plain", "rule", "band", "running"]),

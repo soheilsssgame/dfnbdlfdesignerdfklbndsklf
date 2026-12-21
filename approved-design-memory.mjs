@@ -1,6 +1,6 @@
 const ALLOWED = {
   composition: new Set(["sidebar", "two-column", "single-column", "editorial"]),
-  pageOrientation: new Set(["portrait", "landscape"]),
+  pageOrientation: new Set(["portrait", "landscape", "square"]),
   density: new Set(["airy", "balanced", "compact"]),
   coverStyle: new Set(["minimal", "split", "full-bleed", "none"]),
   headerStyle: new Set(["plain", "rule", "band", "running"]),

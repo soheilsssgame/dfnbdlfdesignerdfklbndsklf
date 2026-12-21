@@ -17,7 +17,7 @@ test("approved design memory persists style tokens and a content-free layout ske
       ],
       templateProfile: {
         composition: "sidebar",
-        pageOrientation: "landscape",
+        pageOrientation: "square",
         density: "compact",
         sectionTreatment: "panel",
         sidebarRatio: 0.8,
@@ -30,6 +30,7 @@ test("approved design memory persists style tokens and a content-free layout ske
   assert.equal(memory.style.font, "Vazirmatn");
   assert.deepEqual(memory.style.colors, [{ id: "primary", value: "#123456" }]);
   assert.equal(memory.style.templateProfile.sidebarRatio, 0.48);
+  assert.equal(memory.style.templateProfile.pageOrientation, "square");
   assert.equal("executable" in memory.style.templateProfile, false);
   assert.equal(memory.structure.sectionCount, 2);
   assert.equal(memory.structure.sections[0].bullets, 2);

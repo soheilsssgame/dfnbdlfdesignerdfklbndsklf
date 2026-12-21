@@ -465,7 +465,7 @@ function buildProposalDesignerHtml(project, brand, logo, fonts) {
   );
   const orientation = option(
     "pageOrientation",
-    ["portrait", "landscape"],
+    ["portrait", "landscape", "square"],
     "landscape",
   );
   const density = option(
@@ -517,19 +517,28 @@ function buildProposalDesignerHtml(project, brand, logo, fonts) {
         ? ".spread-art{grid-column:1}.spread-content{grid-column:2}"
         : ".spread-art{grid-column:2}.spread-content{grid-column:1}";
   const pageDimensions =
-    orientation === "portrait"
+    orientation === "square"
       ? {
           width: "210mm",
-          height: "297mm",
-          maxWidth: "794px",
-          maxHeight: "1123px",
-        }
-      : {
-          width: "297mm",
           height: "210mm",
-          maxWidth: "1123px",
+          maxWidth: "794px",
           maxHeight: "794px",
-        };
+        }
+      : orientation === "portrait"
+        ? {
+            width: "210mm",
+            height: "297mm",
+            maxWidth: "794px",
+            maxHeight: "1123px",
+          }
+        : {
+            width: "297mm",
+            height: "210mm",
+            maxWidth: "1123px",
+            maxHeight: "794px",
+          };
+  const pageSize =
+    orientation === "square" ? "210mm 210mm" : `A4 ${orientation}`;
   const columns =
     composition === "sidebar"
       ? sidebarSide === "left"
@@ -541,7 +550,7 @@ function buildProposalDesignerHtml(project, brand, logo, fonts) {
   const densityLineHeight =
     density === "airy" ? "1.75" : density === "compact" ? "1.35" : "1.55";
   const profileCss = [
-    `@page cover{size:A4 ${orientation};margin:0}@page contents{size:A4 ${orientation};margin:0}@page spread{size:A4 ${orientation};margin:0}`,
+    `@page cover{size:${pageSize};margin:0}@page contents{size:${pageSize};margin:0}@page spread{size:${pageSize};margin:0}`,
     `:root{--profile-sidebar-ratio:${sidebarRatio};--profile-whitespace:${whitespaceScale}}`,
     `.cover-page{width:${pageDimensions.width};height:${pageDimensions.height};${coverStyle === "minimal" ? "background:var(--paper);color:var(--dark);" : ""}${coverStyle === "full-bleed" ? "padding:0;" : ""}${coverStyle === "none" ? "display:none;" : ""}}`,
     `.cover-title{text-align:${titleAlignment === "start" ? "start" : titleAlignment === "end" ? "end" : "center"}}.cover-title h1{max-width:100%}`,

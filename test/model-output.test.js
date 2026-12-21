@@ -45,7 +45,7 @@ test("reference design profile accepts only bounded layout tokens from visible s
       design: {
         templateProfile: {
           composition: "sidebar",
-          pageOrientation: "portrait",
+          pageOrientation: "square",
           density: "balanced",
           coverStyle: "split",
           headerStyle: "rule",
@@ -63,6 +63,7 @@ test("reference design profile accepts only bounded layout tokens from visible s
     {},
   );
   assert.equal(result.design.templateProfile.composition, "sidebar");
+  assert.equal(result.design.templateProfile.pageOrientation, "square");
   assert.equal(result.design.templateProfile.sidebarRatio, 0.37);
   assert.equal(result.design.templateProfile.whitespaceScale, 1.25);
   assert.equal("executable" in result.design.templateProfile, false);
