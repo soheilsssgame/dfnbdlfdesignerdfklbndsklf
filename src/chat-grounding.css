@@ -1,0 +1,106 @@
+.chat-mode-switch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 9px 4px;
+  border-bottom: 1px solid #eef0f5;
+}
+.chat-mode-switch button {
+  min-height: 30px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: #74798c;
+  background: transparent;
+  font-size: 10px;
+}
+.chat-mode-switch button.selected {
+  border-color: #e4e0ff;
+  color: #5141b8;
+  background: #f3f0ff;
+  font-weight: 700;
+}
+.chat-mode-switch button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+.chat-mode-switch small {
+  margin-inline-start: auto;
+  color: #8e93a3;
+  font-size: 9px;
+}
+.chat-message-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.chat-evidence-citations {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid #e9eaf0;
+}
+.chat-evidence-citations > strong {
+  color: #68705f;
+  font-size: 9px;
+}
+.chat-evidence-source {
+  overflow: hidden;
+  border: 1px solid #e7eadf;
+  border-radius: 8px;
+  background: #fbfcf8;
+}
+.chat-evidence-source summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 9px;
+  cursor: pointer;
+  list-style: none;
+}
+.chat-evidence-source summary::-webkit-details-marker {
+  display: none;
+}
+.chat-evidence-source summary > span {
+  padding: 2px 5px;
+  border-radius: 5px;
+  color: #45644d;
+  background: #eaf2e8;
+  direction: ltr;
+  font:
+    700 8px/1.4 ui-monospace,
+    monospace;
+}
+.chat-evidence-source summary b {
+  min-width: 0;
+  overflow: hidden;
+  color: #4d554b;
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-evidence-source summary small {
+  margin-inline-start: auto;
+  color: #858b7f;
+  font-size: 8px;
+  white-space: nowrap;
+}
+.chat-evidence-source p {
+  margin: 0;
+  padding: 8px 10px;
+  border-top: 1px solid #e7eadf;
+  color: #62685e;
+  font-size: 9px;
+  line-height: 1.8;
+  white-space: pre-wrap;
+}
+@media (max-width: 600px) {
+  .chat-mode-switch small {
+    width: 100%;
+    margin-inline-start: 2px;
+  }
+}

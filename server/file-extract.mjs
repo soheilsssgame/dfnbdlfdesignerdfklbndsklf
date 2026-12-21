@@ -25,7 +25,7 @@ function formatOcrResult(result, asset) {
   const language = result.language ? `، زبان ${result.language}` : "";
   const layout =
     asset.role === "template" && Array.isArray(result.layout)
-      ? result.layout.slice(0, 2).map((page) => ({
+      ? result.layout.slice(0, 12).map((page) => ({
           page: page.page,
           width: page.width,
           height: page.height,
@@ -128,7 +128,7 @@ function truncate(text) {
 
 function templateLayoutMarker(layout) {
   const pages = (layout || [])
-    .slice(0, 2)
+    .slice(0, 12)
     .map((page) => ({
       page: Number(page.page) || 1,
       width: Number(page.width) || 0,
@@ -216,7 +216,7 @@ async function extractPdf(buffer) {
         );
       });
       const lines = parsePdfLineItems(content.items);
-      if (pageNumber <= 2) {
+      if (pageNumber <= 12) {
         layoutPages.push({
           page: pageNumber,
           width: viewport.width,

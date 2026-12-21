@@ -12,6 +12,8 @@ import {
   BorderStyle,
   VerticalAlign,
   TableLayoutType,
+  HeightRule,
+  PageOrientation,
 } from "docx";
 
 const RESUME_SECTIONS =
@@ -402,7 +404,6 @@ export async function createWordDocument(
   logoName = "",
   brand = {},
   templateProfile = null,
-  templateCover = "",
 ) {
   if (
     templateProfile &&
@@ -475,50 +476,203 @@ export async function createWordDocument(
   const docFont =
     requestedFont === "Vazirmatn" ? "Vazirmatn Variable" : requestedFont;
   const children = [];
-  let hasTemplateCover = false;
+  const hasDesignerCover = !isResumeContent;
   let contentPageStarted = false;
-  const coverMatch = templateCover.match(
-    /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/,
+  const layoutProfile = brand.templateProfile || {};
+  const layoutOrientation =
+    layoutProfile.pageOrientation === "landscape"
+      ? PageOrientation.LANDSCAPE
+      : PageOrientation.PORTRAIT;
+  const densityScale =
+    layoutProfile.density === "compact"
+      ? 0.82
+      : layoutProfile.density === "airy"
+        ? 1.18
+        : 1;
+  const whitespaceScale = Math.max(
+    0.8,
+    Math.min(1.25, Number(layoutProfile.whitespaceScale) || 1),
   );
-  if (coverMatch) {
-    const bytes = Uint8Array.from(atob(coverMatch[1]), (character) =>
-      character.charCodeAt(0),
-    );
-    const sourceWidth = new DataView(
-      bytes.buffer,
-      bytes.byteOffset,
-      bytes.byteLength,
-    ).getUint32(16);
-    const sourceHeight = new DataView(
-      bytes.buffer,
-      bytes.byteOffset,
-      bytes.byteLength,
-    ).getUint32(20);
-    if (sourceWidth && sourceHeight) {
-      const scale = Math.min(600 / sourceWidth, 820 / sourceHeight, 1);
-      children.push(
-        new Paragraph({
-          alignment: AlignmentType.CENTER,
-          spacing: { before: 0, after: 0 },
-          children: [
-            new ImageRun({
-              data: bytes,
-              transformation: {
-                width: Math.round(sourceWidth * scale),
-                height: Math.round(sourceHeight * scale),
-              },
-              type: "png",
-              altText: {
-                title: "جلد طراحی‌شده بر اساس قالب مرجع",
-                description:
-                  "تصویر جلد با حفظ عناصر گرافیکی قالب و جایگزینی نوشته‌ها",
-              },
-            }),
-          ],
+  const pageWidth =
+    layoutOrientation === PageOrientation.LANDSCAPE ? 16838 : 11906;
+  const pageHeight =
+    layoutOrientation === PageOrientation.LANDSCAPE ? 11906 : 16838;
+  const palette = (templateProfile?.palette || []).filter((color) =>
+    /^#[0-9a-f]{6}$/i.test(color || ""),
+  );
+  const rgb = (color) =>
+    color
+      .slice(1)
+      .match(/.{2}/g)
+      .map((part) => parseInt(part, 16));
+  const lum = (color) => {
+    const [red, green, blue] = rgb(color).map((value) => value / 255);
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+  };
+  const pickPalette = (predicate, fallback) =>
+    palette.find(predicate) || fallback;
+  const coverDark = pickPalette((color) => lum(color) < 0.32, primary);
+  const coverBlue = pickPalette((color) => {
+    const [red, green, blue] = rgb(color);
+    return blue > red * 1.2 && blue > green * 0.9 && lum(color) > 0.12;
+  }, accent);
+  const coverPink = pickPalette((color) => {
+    const [red, green, blue] = rgb(color);
+    return red > 170 && blue > 150 && green > 90 && lum(color) > 0.3;
+  }, secondary);
+  const coverPaper = pickPalette(
+    (color) => lum(color) > 0.88,
+    "F8F8F8",
+  ).replace("#", "");
+  const rtlCover = /[\u0600-\u08FF]/.test(
+    `${project.docTitle || ""} ${project.content || ""}`,
+  );
+  const coverParagraph = (text, options = {}) =>
+    new Paragraph({
+      alignment: rtlCover ? AlignmentType.RIGHT : AlignmentType.LEFT,
+      bidirectional: rtlCover,
+      spacing: { before: options.before || 0, after: options.after ?? 100 },
+      children: [
+        new TextRun({
+          text: String(text || ""),
+          rightToLeft: rtlCover,
+          font: docFont,
+          size: options.size || 20,
+          bold: Boolean(options.bold),
+          color: options.color || "FFFFFF",
         }),
-      );
-      hasTemplateCover = true;
-    }
+      ],
+    });
+  const coverCell = (fill, width, paragraphs, options = {}) =>
+    new TableCell({
+      width: { size: width, type: WidthType.DXA },
+      columnSpan: options.columnSpan,
+      verticalAlign: VerticalAlign.CENTER,
+      margins: { top: 260, bottom: 260, left: 280, right: 280 },
+      shading: { fill: fill.replace("#", "") },
+      borders: NO_TABLE_BORDERS,
+      children: paragraphs,
+    });
+  if (hasDesignerCover) {
+    const title = project.docTitle || project.title || "Project Proposal";
+    const coverRows = [
+      new TableRow({
+        height: { value: 4200, rule: HeightRule.ATLEAST },
+        children: [
+          coverCell(coverDark, 5800, [
+            coverParagraph(brand.name || "PROJECT STUDIO", {
+              size: 22,
+              bold: true,
+              color: "FFFFFF",
+              after: 550,
+            }),
+            coverParagraph(rtlCover ? "پروپوزال پروژه" : "PROJECT PROPOSAL", {
+              size: 14,
+              bold: true,
+              color: coverPink.replace("#", ""),
+              after: 500,
+            }),
+            coverParagraph(title, {
+              size: 44,
+              bold: true,
+              color: "FFFFFF",
+              after: 280,
+            }),
+            coverParagraph(project.subtitle || brand.tagline || "", {
+              size: 22,
+              color: coverPaper,
+              after: 0,
+            }),
+          ]),
+          coverCell(coverBlue, 3800, [
+            coverParagraph(rtlCover ? "شماره" : "EDITION", {
+              size: 14,
+              bold: true,
+              color: coverPaper,
+              after: 140,
+            }),
+            coverParagraph("00", {
+              size: 84,
+              bold: true,
+              color: "FFFFFF",
+              after: 260,
+            }),
+            coverParagraph("●", {
+              size: 56,
+              bold: true,
+              color: coverPink.replace("#", ""),
+              after: 0,
+            }),
+          ]),
+        ],
+      }),
+      new TableRow({
+        height: { value: 2100, rule: HeightRule.ATLEAST },
+        children: [
+          coverCell(coverBlue, 5800, [
+            coverParagraph(rtlCover ? "تهیه‌شده برای" : "PREPARED FOR", {
+              size: 13,
+              bold: true,
+              color: "FFFFFF",
+              after: 180,
+            }),
+            coverParagraph(
+              brand.clientName ||
+                (rtlCover ? "تیم پروژه" : "Project stakeholders"),
+              {
+                size: 24,
+                bold: true,
+                color: "FFFFFF",
+                after: 0,
+              },
+            ),
+          ]),
+          coverCell(coverPink, 3800, [
+            coverParagraph(rtlCover ? "تهیه‌شده توسط" : "PREPARED BY", {
+              size: 13,
+              bold: true,
+              color: coverDark.replace("#", ""),
+              after: 180,
+            }),
+            coverParagraph(brand.name || "Project Studio", {
+              size: 24,
+              bold: true,
+              color: coverDark.replace("#", ""),
+              after: 0,
+            }),
+          ]),
+        ],
+      }),
+      new TableRow({
+        height: { value: 1050, rule: HeightRule.ATLEAST },
+        children: [
+          coverCell(
+            coverDark,
+            9600,
+            [
+              coverParagraph(
+                rtlCover
+                  ? "نسخهٔ طراحی‌شده · پیش‌نویس برای بازبینی"
+                  : "DESIGNED EDITION  /  REVIEW DRAFT  /  CONTENT REMAINS EDITABLE",
+                { size: 12, bold: true, color: "FFFFFF", after: 0 },
+              ),
+            ],
+            { columnSpan: 2 },
+          ),
+        ],
+      }),
+    ];
+    children.push(
+      new Table({
+        width: { size: 100, type: WidthType.PERCENTAGE },
+        columnWidths: [5800, 3800],
+        layout: TableLayoutType.FIXED,
+        visuallyRightToLeft: rtlCover,
+        borders: NO_TABLE_BORDERS,
+        rows: coverRows,
+      }),
+    );
+    children.push(new Paragraph({ text: "", spacing: { after: 360 } }));
   }
   if (logo) {
     const [meta, b64] = logo.split(",");
@@ -553,7 +707,7 @@ export async function createWordDocument(
       new Paragraph({
         alignment: AlignmentType.RIGHT,
         bidirectional: true,
-        pageBreakBefore: hasTemplateCover,
+        pageBreakBefore: hasDesignerCover,
         spacing: { after: 180 },
         children: [
           new ImageRun({
@@ -566,13 +720,13 @@ export async function createWordDocument(
       }),
     );
   }
-  if (logo && hasTemplateCover) contentPageStarted = true;
+  if (logo && hasDesignerCover) contentPageStarted = true;
   if (brand.name || brand.tagline) {
     children.push(
       new Paragraph({
         alignment: AlignmentType.RIGHT,
         bidirectional: true,
-        pageBreakBefore: hasTemplateCover && !contentPageStarted,
+        pageBreakBefore: hasDesignerCover && !contentPageStarted,
         spacing: { after: 180 },
         children: [
           ...(brand.name
@@ -613,13 +767,13 @@ export async function createWordDocument(
       }),
     );
   }
-  if (hasTemplateCover && (brand.name || brand.tagline))
+  if (hasDesignerCover && (brand.name || brand.tagline))
     contentPageStarted = true;
   children.push(
     new Paragraph({
       alignment: AlignmentType.RIGHT,
       bidirectional: true,
-      pageBreakBefore: hasTemplateCover && !contentPageStarted,
+      pageBreakBefore: hasDesignerCover && !contentPageStarted,
       spacing: { after: 140 },
       children: [
         new TextRun({
@@ -753,7 +907,14 @@ export async function createWordDocument(
               HeadingLevel.HEADING_3,
             ][Math.min(level - 1, 2)]
           : undefined,
-        spacing: { before: isHeading ? 220 : 30, after: isHeading ? 120 : 100 },
+        alignment:
+          isHeading && layoutProfile.titleAlignment === "center"
+            ? AlignmentType.CENTER
+            : AlignmentType.RIGHT,
+        spacing: {
+          before: Math.round((isHeading ? 220 : 30) * densityScale),
+          after: Math.round((isHeading ? 120 : 100) * densityScale),
+        },
         children: [
           new TextRun({
             text,
@@ -783,7 +944,17 @@ export async function createWordDocument(
       {
         properties: {
           page: {
-            margin: { top: 1080, right: 1134, bottom: 1080, left: 1134 },
+            size: {
+              orientation: layoutOrientation,
+              width: pageWidth,
+              height: pageHeight,
+            },
+            margin: {
+              top: Math.round(1080 * whitespaceScale),
+              right: Math.round(1134 * whitespaceScale),
+              bottom: Math.round(1080 * whitespaceScale),
+              left: Math.round(1134 * whitespaceScale),
+            },
           },
         },
         children,

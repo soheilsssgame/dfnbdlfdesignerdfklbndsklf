@@ -38,6 +38,36 @@ test("model output keeps content separate and proposes only safe brand fields", 
   );
 });
 
+test("reference design profile accepts only bounded layout tokens from visible source pages", () => {
+  const result = parseModelResponse(
+    JSON.stringify({
+      content: "# سند جدید",
+      design: {
+        templateProfile: {
+          composition: "sidebar",
+          pageOrientation: "portrait",
+          density: "balanced",
+          coverStyle: "split",
+          headerStyle: "rule",
+          titleAlignment: "start",
+          sectionTreatment: "numbered",
+          decorativeMotif: "geometric",
+          imageTreatment: "cropped-panel",
+          sidebarSide: "right",
+          sidebarRatio: 0.37,
+          whitespaceScale: 2.5,
+          executable: "alert(1)",
+        },
+      },
+    }),
+    {},
+  );
+  assert.equal(result.design.templateProfile.composition, "sidebar");
+  assert.equal(result.design.templateProfile.sidebarRatio, 0.37);
+  assert.equal(result.design.templateProfile.whitespaceScale, 1.25);
+  assert.equal("executable" in result.design.templateProfile, false);
+});
+
 test("legacy Markdown responses remain accepted without inventing a design", () => {
   assert.deepEqual(parseModelResponse("# عنوان\nمتن", {}), {
     content: "# عنوان\nمتن",

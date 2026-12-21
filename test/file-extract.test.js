@@ -169,9 +169,7 @@ test("white-background Canva-style proposals retain their measured palette", asy
     media_type: "application/pdf",
     role: "template",
   });
-  const profile = extracted.text.match(
-    /\[rolenegar-template-style:(\{[^\]]+\})\]/,
-  );
+  const profile = extracted.text.match(/\[rolenegar-template-style:(\{.*\})\]/);
   assert.ok(profile, "a visual profile should be present even on white pages");
   const measured = JSON.parse(profile[1]);
   assert.equal(measured.background, "#FFFFFF");
@@ -270,9 +268,7 @@ test("PDF reference palette and columns reach the actual editable Word exporter"
       role: "template",
     },
   );
-  const match = template.text.match(
-    /\[rolenegar-template-style:(\{[^\]]+\})\]/,
-  );
+  const match = template.text.match(/\[rolenegar-template-style:(\{.*\})\]/);
   assert.ok(match, "PDF extraction should persist the measured visual profile");
   const profile = { ...JSON.parse(match[1]), templateText: template.text };
   assert.equal(profile.background, "#C8D8D0");

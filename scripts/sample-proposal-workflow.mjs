@@ -2,55 +2,27 @@ import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createCanvas, loadImage } from "@napi-rs/canvas";
-import { PDFDocument } from "pdf-lib";
 import { Packer } from "docx";
-import { composeTemplateCover } from "../src/templateCover.js";
 import { buildBrandedHtml } from "../src/documentExport.js";
 import { createWordDocument } from "../src/wordExport.js";
 import { closeLocalOcrWorkers } from "../server/local-ocr.mjs";
 import { extractAsset } from "../server/file-extract.mjs";
-import { renderPdfTemplatePage } from "../server/pdf-style.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const sourcePath = process.argv[2];
 if (!sourcePath) {
   throw new Error(
-    "Pass a PDF template or a PNG/JPEG preview image: node scripts/sample-proposal-workflow.mjs <template-file>",
+    "Pass the professional proposal reference PDF: node scripts/sample-proposal-workflow.mjs <reference.pdf>",
   );
 }
-
 const source = await readFile(resolve(sourcePath));
-let pdfBytes = source;
-let mediaType = "application/pdf";
-if (!sourcePath.toLowerCase().endsWith(".pdf")) {
-  const imageType = sourcePath.toLowerCase().endsWith(".png")
-    ? "png"
-    : sourcePath.toLowerCase().match(/\.jpe?g$/)
-      ? "jpg"
-      : null;
-  assert.ok(imageType, "Input must be a PDF, PNG, or JPEG file");
-  const document = await PDFDocument.create();
-  const image =
-    imageType === "png"
-      ? await document.embedPng(source)
-      : await document.embedJpg(source);
-  const page = document.addPage([image.width, image.height]);
-  page.drawImage(image, {
-    x: 0,
-    y: 0,
-    width: image.width,
-    height: image.height,
-  });
-  pdfBytes = Buffer.from(await document.save());
-  mediaType = "application/pdf";
-}
+assert.ok(source.subarray(0, 4).toString() === "%PDF", "Input must be a PDF");
 
 let extracted;
 try {
-  extracted = await extractAsset(pdfBytes, {
+  extracted = await extractAsset(source, {
     original_name: sourcePath.split(/[\\/]/).at(-1),
-    media_type: mediaType,
+    media_type: "application/pdf",
     role: "template",
   });
 } finally {
@@ -58,119 +30,100 @@ try {
 }
 assert.equal(extracted.status, "template-ready");
 const profileMatch = extracted.text.match(
-  /\[rolenegar-template-style:(\{[^\]]+\})\]/,
+  /\[rolenegar-template-style:(\{.*\})\]/,
 );
-assert.ok(profileMatch, "Template colors/layout were not measured");
+assert.ok(profileMatch, "Reference design profile was not extracted");
 const profile = {
   ...JSON.parse(profileMatch[1]),
   templateText: extracted.text,
 };
+assert.ok(Array.isArray(profile.palette) && profile.palette.length >= 4);
 const layoutMatch = extracted.text.match(
   /\[rolenegar-template-layout:([A-Za-z0-9+/=]+)\]/,
 );
-const layout = layoutMatch
-  ? JSON.parse(Buffer.from(layoutMatch[1], "base64").toString("utf8"))
-  : null;
+assert.ok(layoutMatch, "Reference text geometry was not extracted");
+const layout = JSON.parse(
+  Buffer.from(layoutMatch[1], "base64").toString("utf8"),
+);
+assert.ok(layout.pages.length >= 2 && layout.pages[0].blocks.length > 0);
 
-const content = `# خلاصهٔ اجرایی
-این پیشنهاد، نمونه‌ای آزمایشی برای معرفی «سفارش‌یار» است؛ سامانه‌ای فرضی برای ثبت و پیگیری سفارش‌های فروشگاه. این سند فقط ساختار پیشنهادی و محدودهٔ اولیه را نشان می‌دهد و قیمت یا تعهد اجرایی واقعی ندارد.
+const content = `# Project overview
+A fictional test proposal for a brand refresh and accessible digital experience. This sample is for layout testing only; it is not a real client offer or a commercial commitment.
 
-# مسئله و فرصت
-سفارش‌های پراکنده و پیگیری دستی می‌توانند مشاهدهٔ وضعیت هر درخواست را دشوار کنند. پیش از اجرا، فرایند واقعی [نام مشتری] و ابزارهای موجود باید بررسی شوند.
+# Goals and success measures
+- Build a clear, consistent identity across the website and sales materials.
+- Improve the mobile path from discovery to enquiry.
+- Review completion and accessibility with the client before handoff.
 
-# راهکار پیشنهادی
-سفارش‌یار به‌عنوان نقطه‌ای واحد برای ثبت درخواست، مشاهدهٔ وضعیت و نگهداری یادداشت‌های مرتبط تعریف می‌شود. دامنهٔ نهایی پس از جلسهٔ نیازسنجی و تأیید ذی‌نفعان تثبیت خواهد شد.
+# Scope of work
+Discovery, visual direction, interface design, responsive implementation, and a handoff package. Existing systems, integrations, copywriting, hosting, and ongoing support are out of scope unless approved separately.
 
-# قابلیت‌های کلیدی
-- ثبت و دسته‌بندی سفارش‌ها با فیلدهای مورد توافق
-- نمایش مرحلهٔ رسیدگی و تاریخچهٔ تغییرات
-- جست‌وجو و فیلتر بر اساس وضعیت یا مسئول
-- گزارش پایه برای مرور حجم و وضعیت درخواست‌ها
-- رابط واکنش‌گرا برای استفادهٔ رومیزی و همراه
+# Proposed approach
+1. Align on audiences, business goals, and constraints.
+2. Explore a visual direction and validate it with stakeholders.
+3. Design key screens, test the responsive journey, and revise.
+4. Deliver source files and an implementation handoff.
 
-# مخاطبان و ارزش مورد انتظار
-کاربران هدف در این نمونه، تیم فروش و مسئولان رسیدگی به سفارش هستند. ارزش مورد انتظار شامل دید بهتر نسبت به وضعیت کار و کاهش پیگیری‌های تکراری است؛ سنجش آن باید با شاخص‌های مورد توافق مشتری انجام شود.
-
-# محدوده و تحویل‌دادنی‌ها
-| مرحله | خروجی پیشنهادی | تأیید لازم |
+# Deliverables
+| Workstream | Test deliverable | Review gate |
 |---|---|---|
-| کشف نیاز | نقشهٔ فرایند و اولویت‌ها | نمایندهٔ مشتری |
-| طراحی | نمونهٔ تعاملی و بازبینی تجربه | ذی‌نفعان محصول |
-| پیاده‌سازی | نسخهٔ آزمایشی بر اساس دامنهٔ مصوب | مالک محصول |
-| ارزیابی | گزارش بازخورد و فهرست اصلاحات | تیم کاربران |
+| Discovery | Brief and success criteria | Client approval |
+| Design | Visual direction and key screens | Design review |
+| Handoff | Annotated assets and implementation notes | Acceptance review |
 
-# برنامهٔ آغاز
-۱. معرفی نماینده‌ها و تعیین هدف‌های قابل سنجش
-۲. برگزاری جلسهٔ نیازسنجی و بررسی داده‌های نمونه
-۳. تصویب دامنه، زمان‌بندی و معیار پذیرش
-۴. آغاز طراحی و ارائهٔ نسخهٔ بازبینی
+# Timeline and milestones
+| Phase | Duration | Checkpoint |
+|---|---|---|
+| Discovery | To be agreed | Brief approved |
+| Design | To be agreed | Direction selected |
+| Handoff | To be agreed | Deliverables accepted |
 
-# برآورد و شرایط
-بودجه، زمان‌بندی، زیرساخت، اتصال به سامانه‌های موجود و پشتیبانی در این نمونه عمداً به‌صورت [نیازمند برآورد] باقی مانده‌اند. هرگونه تعهد اجرایی پس از تأیید محدوده و برآورد رسمی ثبت می‌شود.
+# Investment and assumptions
+Pricing, dates, and delivery capacity are intentionally left for a real estimate. Any scope, schedule, or budget becomes binding only after written approval.
 
-# گام بعدی
-برای تهیهٔ نسخهٔ اجرایی، نام سازمان، فرایند فعلی، نقش‌های کاربری، نیازهای اتصال و معیارهای موفقیت را تکمیل و در جلسهٔ آغاز تأیید کنید.`;
-
+# Next steps
+Confirm the target audience, current analytics, technical constraints, decision-makers, and success measures; then prepare a scoped estimate for review.`;
 const project = {
-  docTitle: "پروپوزال معرفی محصول | سفارش‌یار",
-  title: "پروپوزال معرفی محصول",
-  subtitle: "نمونهٔ آزمایشی · دامنه و قیمت نیازمند تأیید",
+  docTitle: "Brand Identity & Digital Experience",
+  title: "Brand Identity & Digital Experience",
+  subtitle: "Project proposal · illustrative design test",
   content,
   references: [
     {
       role: "template",
       originalName: sourcePath.split(/[\\/]/).at(-1),
+      type: "application/pdf",
       extractedText: extracted.text,
     },
   ],
 };
 const brand = {
-  name: "پروپوزال نمونه",
-  tagline: "پیشنهاد اولیه برای بررسی",
-  font: "Vazirmatn",
+  name: "Northstar Studio",
+  tagline: "Designing a clearer digital experience",
+  font: "Arial",
   colors: [
     { id: "primary", value: profile.primary },
     { id: "accent", value: profile.accent },
     { id: "surface", value: profile.background },
   ],
 };
-const preview = layout?.pages?.[0]?.blocks?.length
-  ? await renderPdfTemplatePage(pdfBytes, 1)
-  : null;
+const html = buildBrandedHtml(project, brand, "", {});
+const pageCount = (html.match(/class="designer-page/g) || []).length;
+assert.equal(
+  pageCount,
+  6,
+  "The proposal should have six designed, populated pages",
+);
 assert.ok(
-  layout?.pages?.[0]?.blocks?.length,
-  "Template OCR layout blocks were not extracted",
+  !html.includes("reference-cover"),
+  "No flattened cover image should be used",
 );
-const templateCover = preview
-  ? await composeTemplateCover({
-      imageDataUrl: `data:image/png;base64,${preview.buffer.toString("base64")}`,
-      layout,
-      title: project.docTitle,
-      subtitle: brand.tagline,
-      summary: content
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .find((line) => line && !/^(?:#{1,6}\s|[-*]\s|\|)/.test(line))
-        ?.slice(0, 220),
-      brand: {
-        primary: profile.primary,
-        accent: profile.accent,
-        surface: profile.background,
-      },
-      createCanvas,
-      loadImage,
-    })
-  : "";
-assert.ok(templateCover, "A reference-based cover was not composed");
-const word = await createWordDocument(
-  project,
-  "",
-  "",
-  brand,
-  profile,
-  templateCover,
-);
+assert.ok(html.includes("#F8B0D8") && html.includes("#30A8E0"));
+assert.ok(html.includes("Project overview") && html.includes("Next steps"));
+
+const word = await createWordDocument(project, "", "", brand, profile);
 const docx = await Packer.toBuffer(word);
+assert.equal(docx.subarray(0, 2).toString(), "PK");
 const fontRoot = resolve(
   root,
   "node_modules/@fontsource-variable/vazirmatn/files",
@@ -185,48 +138,39 @@ const fontData = await Promise.all(
       `data:font/woff2;base64,${(await readFile(resolve(fontRoot, name))).toString("base64")}`,
   ),
 );
-const html = buildBrandedHtml(
-  project,
-  brand,
-  "",
-  {
-    arabic: fontData[0],
-    latin: fontData[1],
-    latinExt: fontData[2],
-  },
-  templateCover,
-);
+const standaloneHtml = buildBrandedHtml(project, brand, "", {
+  arabic: fontData[0],
+  latin: fontData[1],
+  latinExt: fontData[2],
+});
 const outputDirectory = resolve(root, "samples/output");
 await mkdir(outputDirectory, { recursive: true });
-await writeFile(resolve(outputDirectory, "canva-proposal-demo.docx"), docx);
-await writeFile(resolve(outputDirectory, "canva-proposal-demo.html"), html);
 await writeFile(
-  resolve(outputDirectory, "canva-proposal-demo-cover.png"),
-  Buffer.from(templateCover.split(",")[1], "base64"),
+  resolve(outputDirectory, "professional-proposal-demo.docx"),
+  docx,
 );
-assert.ok(html.includes(profile.primary) && html.includes(profile.accent));
+await writeFile(
+  resolve(outputDirectory, "professional-proposal-demo.html"),
+  standaloneHtml,
+);
 
 console.log(
   JSON.stringify({
     source: sourcePath,
     extractedStatus: extracted.status,
-    measuredProfile: {
-      background: profile.background,
-      primary: profile.primary,
-      accent: profile.accent,
-      layoutType: profile.layoutType,
-      sidebarSide: profile.sidebarSide,
-      sidebarRatio: profile.sidebarRatio,
-    },
-    extractedTextCharacters: extracted.text.length,
-    templateLayoutBlocks: layout.pages[0].blocks.length,
+    sourcePages: profile.pageRatio,
+    detectedPalette: profile.palette,
+    detectedGeometryPages: layout.pages.length,
+    detectedTextBlocks: layout.pages.reduce(
+      (count, page) => count + page.blocks.length,
+      0,
+    ),
+    designedPages: pageCount,
     docxBytes: docx.length,
-    htmlBytes: Buffer.byteLength(html),
-    templateCoverCreated: Boolean(templateCover),
+    htmlBytes: Buffer.byteLength(standaloneHtml),
     outputs: [
-      "samples/output/canva-proposal-demo-cover.png",
-      "samples/output/canva-proposal-demo.docx",
-      "samples/output/canva-proposal-demo.html",
+      "samples/output/professional-proposal-demo.docx",
+      "samples/output/professional-proposal-demo.html",
     ],
   }),
 );

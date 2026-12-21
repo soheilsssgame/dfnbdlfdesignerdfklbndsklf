@@ -4,6 +4,8 @@ import vazirmatnArabic from "@fontsource-variable/vazirmatn/files/vazirmatn-arab
 import vazirmatnLatin from "@fontsource-variable/vazirmatn/files/vazirmatn-latin-wght-normal.woff2?inline";
 import vazirmatnLatinExt from "@fontsource-variable/vazirmatn/files/vazirmatn-latin-ext-wght-normal.woff2?inline";
 import { createRoot } from "react-dom/client";
+import { buildApprovedDesignMemory } from "../approved-design-memory.mjs";
+import InfographicPreview from "./InfographicPreview.jsx";
 import {
   AlignRight,
   ArrowDownToLine,
@@ -30,6 +32,7 @@ import "./style.css";
 import "./review.css";
 import "./preview.css";
 import "./chat.css";
+import "./chat-grounding.css";
 import "./brand.css";
 import {
   brandTokens,
@@ -58,9 +61,7 @@ const defaultDesign = {
   ],
 };
 function applyPdfTemplatePalette(design, extractedText) {
-  const match = extractedText?.match(
-    /\[rolenegar-template-style:(\{[^\]]+\})\]/,
-  );
+  const match = extractedText?.match(/\[rolenegar-template-style:(\{.*\})\]/);
   if (!match) return design;
   try {
     const profile = JSON.parse(match[1]);
@@ -136,6 +137,7 @@ function App() {
   const [aiStatus, setAiStatus] = useState({
     available: false,
     visionEnabled: false,
+    storageConfigured: false,
     provider: "OpenAI-compatible",
   });
   const [pendingEdit, setPendingEdit] = useState(null);
@@ -209,6 +211,7 @@ function App() {
         setAiStatus({
           available: healthData.modelConfigured,
           visionEnabled: healthData.visionEnabled,
+          storageConfigured: healthData.storageConfigured,
           provider: healthData.provider,
           model: healthData.model,
         });
@@ -264,6 +267,7 @@ function App() {
           setAiStatus({
             available: status.modelConfigured,
             visionEnabled: status.visionEnabled,
+            storageConfigured: status.storageConfigured,
             provider: status.provider,
             model: status.model,
           });
@@ -448,16 +452,25 @@ function App() {
     }
     setHistory((prev) => [...prev.slice(-19), { ...active }]);
     setFuture([]);
+    const approvedDesign = {
+      ...(pendingEdit.nextDesign || active.design || defaultDesign),
+    };
+    delete approvedDesign.approvedDesignMemory;
+    approvedDesign.approvedDesignMemory = buildApprovedDesignMemory(
+      pendingEdit.next,
+      approvedDesign,
+      active.outputFormat,
+    );
     patch({
       content: pendingEdit.next,
-      ...(pendingEdit.nextDesign ? { design: pendingEdit.nextDesign } : {}),
+      design: approvedDesign,
     });
     setPendingEdit(null);
     setMessages((prev) => [
       ...prev,
       {
         role: "assistant",
-        text: "تغییر پذیرفته و به سند اعمال شد. در صورت نیاز می‌توانی آن را واگرد کنی.",
+        text: "تغییر پذیرفته شد، به سند اعمال شد و ساختار و هویت بصری همین نسخه به‌عنوان الگوی تأییدشدهٔ این پروژه ذخیره شد. در صورت نیاز می‌توانی آن را واگرد کنی.",
       },
     ]);
   };
@@ -546,9 +559,17 @@ function App() {
         const styleNotice =
           asset.role === "template" &&
           asset.extractedText?.includes("[rolenegar-template-style:")
-            ? " پالت رنگ و ستون‌بندی تقریبی قالب برای پیش‌نمایش و Word ثبت شد."
+            ? " رنگ و بعضی هندسه‌های صفحه اندازه‌گیری شد؛ این به‌تنهایی تحلیل کامل طرح نیست."
             : "";
-        setNotice(`«${asset.name}»: ${statusMessage}${styleNotice}`);
+        const visionNotice =
+          asset.role === "template" &&
+          !aiStatus.visionEnabled &&
+          /\.(?:pdf|docx|png|jpe?g)$/i.test(asset.name)
+            ? " برای بازخوانی کامل صفحه‌ها، ستون‌بندی، تایپوگرافی، فاصله‌ها و عناصر تصویری، مدیر باید AI_VISION_ENABLED و مدل vision-compatible را تنظیم کند؛ تولیدِ مبتنی بر این مرجع تا آن زمان متوقف می‌شود."
+            : "";
+        setNotice(
+          `«${asset.name}»: ${statusMessage}${styleNotice}${visionNotice}`,
+        );
       } catch (error) {
         if (reservedAssetId) {
           try {
@@ -595,10 +616,31 @@ function App() {
       setNotice(`حذف فایل انجام نشد: ${error.message}`);
     }
   };
-  const applyPrompt = async () => {
+  const applyPrompt = async (mode = "design") => {
     if (session.role === "viewer") return;
     const ask = prompt.trim();
     if (!ask || busy || pendingEdit || !active) return;
+    const visualTemplate = (active.references || []).find(
+      (asset) =>
+        asset.role === "template" &&
+        /\.(?:pdf|docx|png|jpe?g)$/i.test(asset.name || ""),
+    );
+    if (mode === "design" && /\.docx$/i.test(visualTemplate?.name || "")) {
+      setNotice(
+        "برای بازسازی وفادارِ چیدمان صفحات، فایل DOCX مرجع را به PDF تبدیل و نسخهٔ PDF را به‌عنوان قالب بارگذاری کن؛ متن و جدول‌های Word به‌تنهایی همهٔ ویژگی‌های دیداری صفحه را نشان نمی‌دهند.",
+      );
+      return;
+    }
+    if (
+      mode === "design" &&
+      visualTemplate &&
+      (!aiStatus.visionEnabled || !aiStatus.storageConfigured)
+    ) {
+      setNotice(
+        "برای اینکه طراحی واقعاً بر اساس همهٔ ویژگی‌های قالب مرجع باشد، تحلیل تصویر باید در سرور فعال، فضای فایل امن پیکربندی و مدل vision-compatible تنظیم شود. از این مرجع بدون دیدن صفحه‌ها خروجی نمی‌سازم تا فقط رنگ‌ها یا یک قالب عمومی جای آن را نگیرد.",
+      );
+      return;
+    }
     if (!aiStatus.available) {
       setNotice(
         "سرویس مدل پیکربندی نشده است؛ مدیر سامانه باید اتصال امن provider را فعال کند.",
@@ -633,6 +675,22 @@ function App() {
         body: payload,
       });
       projectBaseline.current.set(activeId, JSON.stringify(payload));
+      if (mode === "ask") {
+        const result = await requestApi("/api/answer", {
+          method: "POST",
+          body: { projectId: activeId, question: ask },
+        });
+        setMessages((previous) => [
+          ...previous,
+          {
+            role: "assistant",
+            text: result.answer,
+            sources: result.sources || [],
+            grounded: Boolean(result.grounded),
+          },
+        ]);
+        return;
+      }
       const result = await requestApi("/api/generate", {
         method: "POST",
         body: { projectId: activeId, instruction: ask },
@@ -734,7 +792,7 @@ function App() {
         );
       let templateProfile = null;
       const profileMatch = templateAsset?.extractedText?.match(
-        /\[rolenegar-template-style:(\{[^\]]+\})\]/,
+        /\[rolenegar-template-style:(\{.*\})\]/,
       );
       if (profileMatch) {
         try {
@@ -767,14 +825,12 @@ function App() {
       }
       const logoData = await getLogoDataUrl(active);
       const activeDesign = active.design || defaultDesign;
-      const templateCover = await getTemplateCoverImage(active, activeDesign);
       const doc = await createWordDocument(
         active,
         logoData,
         active.logoName || "",
         activeDesign,
         templateProfile,
-        templateCover,
       );
       const blob = await Packer.toBlob(doc);
       downloadBlob(blob, `${safeName(active.docTitle)}.docx`);
@@ -784,11 +840,9 @@ function App() {
           ? "قالب رزومه با چیدمان دو‌ستونه و رنگ‌های هویت همین گفتگو اعمال شد؛ برای تطبیق دقیق‌تر، قالب را پس از به‌روزرسانی دوباره بارگذاری کن."
           : resumeLayout
             ? "فایل Word با رنگ‌ها و ستون‌بندی استخراج‌شده از قالب مرجع آماده شد؛ متن و اجزای سند قابل ویرایش‌اند."
-            : templateCover
-              ? "صفحهٔ جلد با تصویر و اجزای گرافیکی قالب ساخته شد؛ متن محتوای سند در صفحات بعد قابل‌ویرایش است."
-              : templateProfile
-                ? "رنگ‌های استخراج‌شده از قالب مرجع در سبک سند Word اعمال شد؛ متن و اجزای سند قابل ویرایش‌اند."
-                : "فایل Word قابل ویرایش آماده شد.",
+            : templateProfile
+              ? "چیدمان چندصفحه‌ای و اجزای گرافیکی بر پایهٔ رنگ‌ها و ساختار قالب مرجع ساخته شد؛ متن سند قابل‌ویرایش است."
+              : "چیدمان چندصفحه‌ای خلاقانه بر پایهٔ هویت بصری گفتگو ساخته شد؛ متن سند قابل‌ویرایش است.",
       );
       setShowExport(false);
     } catch (e) {
@@ -807,13 +861,11 @@ function App() {
     try {
       const logoData = await getLogoDataUrl(active);
       const activeDesign = active.design || defaultDesign;
-      const templateCover = await getTemplateCoverImage(active, activeDesign);
       const html = buildBrandedHtml(
         active,
         activeDesign,
         logoData,
         embeddedFonts,
-        templateCover,
       );
       downloadBlob(
         new Blob([html], { type: "text/html;charset=utf-8" }),
@@ -834,13 +886,11 @@ function App() {
     try {
       const logoData = await getLogoDataUrl(active);
       const activeDesign = active.design || defaultDesign;
-      const templateCover = await getTemplateCoverImage(active, activeDesign);
       const html = buildBrandedHtml(
         active,
         activeDesign,
         logoData,
         embeddedFonts,
-        templateCover,
       );
       printWindow.addEventListener(
         "load",
@@ -1183,16 +1233,37 @@ function App() {
                 />
               ) : active.content.trim() ? (
                 <div className="studio-content-preview">
-                  <BrandDocumentHeader
-                    brand={active.design || defaultDesign}
-                    logo={active.logo || ""}
-                    title={active.docTitle}
-                    subtitle={active.subtitle}
-                  />
-                  <DocumentPreview
-                    content={active.content}
-                    style={brandStyle(active.design || defaultDesign)}
-                  />
+                  {active.outputFormat === "infographic" ? (
+                    <InfographicPreview
+                      projectId={active.id}
+                      title={active.docTitle}
+                      subtitle={active.subtitle}
+                      content={active.content}
+                      brand={active.design || defaultDesign}
+                      readOnly={session.role === "viewer"}
+                      onLayoutChange={(infographicLayout) =>
+                        patch({
+                          design: {
+                            ...(active.design || defaultDesign),
+                            infographicLayout,
+                          },
+                        })
+                      }
+                    />
+                  ) : (
+                    <>
+                      <BrandDocumentHeader
+                        brand={active.design || defaultDesign}
+                        logo={active.logo || ""}
+                        title={active.docTitle}
+                        subtitle={active.subtitle}
+                      />
+                      <DocumentPreview
+                        content={active.content}
+                        style={brandStyle(active.design || defaultDesign)}
+                      />
+                    </>
+                  )}
                 </div>
               ) : (
                 <div className="studio-empty-state">
@@ -1337,7 +1408,7 @@ function App() {
             </div>
             {pendingEdit.nextDesign && (
               <section className="design-review">
-                <b>هویت بصری پیشنهادی از الگوی مرجع</b>
+                <b>هویت بصری و چیدمان پیشنهادی</b>
                 <p>
                   {pendingEdit.nextDesign.name || "بدون نام برند"}
                   {pendingEdit.nextDesign.tagline
@@ -1345,6 +1416,13 @@ function App() {
                     : ""}
                   {` · فونت ${pendingEdit.nextDesign.font || "Vazirmatn"}`}
                 </p>
+                {pendingEdit.nextDesign.templateProfile && (
+                  <p>
+                    چیدمان: {pendingEdit.nextDesign.templateProfile.composition}
+                    {` · ${pendingEdit.nextDesign.templateProfile.pageOrientation || ""}`}
+                    {` · ${pendingEdit.nextDesign.templateProfile.density || ""}`}
+                  </p>
+                )}
                 <div className="design-review-colors">
                   {(pendingEdit.nextDesign.colors || []).map((color) => (
                     <span key={color.id}>
@@ -1360,7 +1438,8 @@ function App() {
                   ))}
                 </div>
                 <small>
-                  با پذیرش تغییر، این تنظیمات در همین گفت‌وگو ذخیره می‌شوند.
+                  با پذیرش، این هویت و ریتم ساختاری نسخه به‌عنوان الگوی تأییدشدهٔ
+                  همین پروژه ذخیره می‌شود؛ پیشنهاد ردشده جای آن را نمی‌گیرد.
                 </small>
               </section>
             )}
@@ -1470,6 +1549,7 @@ function ChatPage({
   onTitleChange,
   brand,
 }) {
+  const [mode, setMode] = useState("ask");
   const isNew = !project.content.trim() && messages.length <= 1;
   const design = project.design || defaultDesign;
   const primary =
@@ -1520,7 +1600,25 @@ function ChatPage({
                   <div className="chat-bubble-label">
                     {message.role === "assistant" ? "نقش‌نگار" : "شما"}
                   </div>
-                  {message.text}
+                  <div className="chat-message-text">{message.text}</div>
+                  {!!message.sources?.length && (
+                    <div className="chat-evidence-citations">
+                      <strong>پاسخ مستند به منابع پروژه</strong>
+                      {message.sources.map((source) => (
+                        <details
+                          className="chat-evidence-source"
+                          key={source.id}
+                        >
+                          <summary>
+                            <span>{source.id}</span>
+                            <b>{source.name}</b>
+                            <small>{source.locator}</small>
+                          </summary>
+                          <p>{source.excerpt}</p>
+                        </details>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             ))}
@@ -1531,7 +1629,11 @@ function ChatPage({
             <div className="line-avatar">
               <Sparkles size={15} />
             </div>
-            <div className="chat-bubble">دارم طراحی را آماده می‌کنم…</div>
+            <div className="chat-bubble">
+              {mode === "ask"
+                ? "در حال جست‌وجوی منابع و ساخت پاسخ مستند…"
+                : "دارم طراحی را آماده می‌کنم…"}
+            </div>
           </div>
         )}
         {!!project.content.trim() && (
@@ -1553,28 +1655,48 @@ function ChatPage({
                 <small>پیش‌نویس قابل ویرایش · ذخیره‌شده در فضای کاری</small>
               </div>
               <div className="chat-document-actions">
-                <button className="word-action" onClick={onExport}>
-                  <ArrowDownToLine size={13} /> Word
-                </button>
+                {project.outputFormat !== "infographic" && (
+                  <button className="word-action" onClick={onExport}>
+                    <ArrowDownToLine size={13} /> Word
+                  </button>
+                )}
                 <button onClick={onOpenDocument}>
                   <FileText size={13} /> ویرایش سند
                 </button>
-                <button onClick={onPrint}>
-                  <ArrowDownToLine size={13} /> PDF
-                </button>
+                {project.outputFormat !== "infographic" && (
+                  <button onClick={onPrint}>
+                    <ArrowDownToLine size={13} /> PDF
+                  </button>
+                )}
               </div>
             </div>
             <div className="chat-document-preview">
-              <BrandDocumentHeader
-                brand={brand}
-                logo={logo}
-                title={project.docTitle}
-                subtitle={project.subtitle}
-              />
-              <DocumentPreview
-                content={project.content}
-                style={brandStyle(brand)}
-              />
+              {project.outputFormat === "infographic" ? (
+                <InfographicPreview
+                  projectId={project.id}
+                  title={project.docTitle}
+                  subtitle={project.subtitle}
+                  content={project.content}
+                  brand={brand}
+                  readOnly={readOnly}
+                  onLayoutChange={(infographicLayout) =>
+                    onBrandChange({ infographicLayout })
+                  }
+                />
+              ) : (
+                <>
+                  <BrandDocumentHeader
+                    brand={brand}
+                    logo={logo}
+                    title={project.docTitle}
+                    subtitle={project.subtitle}
+                  />
+                  <DocumentPreview
+                    content={project.content}
+                    style={brandStyle(brand)}
+                  />
+                </>
+              )}
             </div>
             <div className="chat-document-footer">
               <span>هر تغییری خواستی، همین پایین بنویس.</span>
@@ -1601,6 +1723,7 @@ function ChatPage({
                 <option value="presentation">ارائه</option>
                 <option value="web">صفحهٔ وب</option>
                 <option value="social">محتوای شبکه‌های اجتماعی</option>
+                <option value="infographic">اینفوگرافی برداری</option>
                 <option value="custom">نوع دیگر…</option>
               </select>
             </label>
@@ -1729,6 +1852,35 @@ function ChatPage({
             </div>
           )}
           <div className="chat-compose-box">
+            <div
+              className="chat-mode-switch"
+              role="group"
+              aria-label="حالت دستیار"
+            >
+              <button
+                type="button"
+                className={mode === "ask" ? "selected" : ""}
+                aria-pressed={mode === "ask"}
+                disabled={readOnly}
+                onClick={() => setMode("ask")}
+              >
+                <MessageSquareText size={14} /> پرسش از منابع
+              </button>
+              <button
+                type="button"
+                className={mode === "design" ? "selected" : ""}
+                aria-pressed={mode === "design"}
+                disabled={readOnly}
+                onClick={() => setMode("design")}
+              >
+                <WandSparkles size={14} /> ساخت / ویرایش خروجی
+              </button>
+              <small>
+                {mode === "ask"
+                  ? `${attachments.filter((file) => ["text-ready", "template-ready"].includes(file.processingStatus)).length} منبع متنیِ آماده برای جست‌وجو`
+                  : "تغییر سند فقط پس از مقایسه و تأیید شما اعمال می‌شود"}
+              </small>
+            </div>
             <textarea
               value={prompt}
               readOnly={readOnly}
@@ -1736,13 +1888,17 @@ function ChatPage({
               onKeyDown={(event) => {
                 if (!readOnly && event.key === "Enter" && !event.shiftKey) {
                   event.preventDefault();
-                  onSend();
+                  onSend(mode);
                 }
               }}
               placeholder={
-                project.content.trim()
-                  ? "چه چیزی را در طراحی یا محتوا تغییر بدهم؟"
-                  : "شرح بده چه چیزی طراحی شود، برای چه مخاطبی و با چه حال‌وهوایی…"
+                mode === "ask"
+                  ? attachments.length
+                    ? "از متن فایل‌های این پروژه بپرس؛ پاسخ با شناسهٔ منبع و صفحه می‌آید…"
+                    : "برای پرسش مستند، اول فایل محتوا/منبع را پیوست کن…"
+                  : project.content.trim()
+                    ? "چه چیزی را در محتوا یا طراحی تغییر بدهم؟"
+                    : "شرح بده چه چیزی طراحی شود؛ برای خروجیِ مبتنی بر واقعیت، منابع را هم پیوست کن…"
               }
               aria-label="پیام به دستیار"
             />
@@ -1775,7 +1931,7 @@ function ChatPage({
               <button
                 className="chat-send"
                 disabled={!prompt.trim() || busy || readOnly}
-                onClick={onSend}
+                onClick={() => onSend(mode)}
                 aria-label="ارسال پیام"
               >
                 <Send size={15} />
@@ -2287,51 +2443,6 @@ function parseTemplateLayout(extractedText = "") {
   } catch {
     return null;
   }
-}
-
-async function getTemplateCoverImage(project, brand = {}) {
-  const template = project?.references?.find(
-    (asset) => asset.role === "template" && asset.id,
-  );
-  if (!template) return "";
-  let url = "";
-  if (template.type === "application/pdf")
-    url = `/api/assets/${template.id}/preview?page=1`;
-  else if (["image/png", "image/jpeg"].includes(template.type))
-    url = `/api/assets/${template.id}/content`;
-  if (!url) return "";
-  const response = await fetch(url, { credentials: "same-origin" });
-  if (!response.ok) return "";
-  const imageDataUrl = await blobToDataUrl(await response.blob());
-  const layout = parseTemplateLayout(template.extractedText);
-  if (!layout?.pages?.[0]?.blocks?.length) return "";
-  const { composeTemplateCover } = await import("./templateCover.js");
-  const loadImage = (source) =>
-    new Promise((resolve, reject) => {
-      const image = new Image();
-      image.onload = () => resolve(image);
-      image.onerror = reject;
-      image.src = source;
-    });
-  return composeTemplateCover({
-    imageDataUrl,
-    layout,
-    title: project.docTitle || project.title || "",
-    subtitle: brand.tagline || "",
-    summary: String(project.content || "")
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .find((line) => line && !/^(?:#{1,6}\s|[-*]\s|\|)/.test(line))
-      ?.slice(0, 220),
-    brand: brandTokens(brand),
-    createCanvas: (width, height) => {
-      const canvas = document.createElement("canvas");
-      canvas.width = width;
-      canvas.height = height;
-      return canvas;
-    },
-    loadImage,
-  });
 }
 
 async function getLogoDataUrl(project) {

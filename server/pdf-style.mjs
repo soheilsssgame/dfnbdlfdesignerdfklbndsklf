@@ -133,10 +133,32 @@ function paletteFromPixels(data, width, height) {
       : "right"
     : "none";
 
+  const palette = ranked
+    .filter(({ count }) => count / samples >= 0.0025)
+    .map(({ rgb }) => hex(rgb))
+    .filter((color, index, colors) => {
+      const values = unpack(color.slice(1));
+      return (
+        colors.findIndex((candidate) => {
+          const other = unpack(candidate.slice(1));
+          return (
+            Math.sqrt(
+              values.reduce(
+                (sum, value, channel) => sum + (value - other[channel]) ** 2,
+                0,
+              ),
+            ) < 36
+          );
+        }) === index
+      );
+    })
+    .slice(0, 8);
+
   return {
     background: hex(background.rgb),
     primary: primary ? hex(primary.rgb) : DEFAULTS.primary,
     accent: accent ? hex(accent.rgb) : DEFAULTS.accent,
+    palette,
     sidebarSide,
     sidebarRatio,
     layoutType: band ? "sidebar" : "single-column",

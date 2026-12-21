@@ -105,19 +105,37 @@ test("non-resume HTML inherits the extracted template palette and embeds uploade
   assert.match(html, /--brand-font:"فونت آزمایشی"/);
 });
 
-test("designed HTML places the composed template cover before editable content", () => {
-  const cover = "data:image/png;base64,aGVsbG8=";
+test("proposal exports use a multi-page vector design with editable sections and no raster cover", () => {
+  const sourceStyle = {
+    palette: ["#30A8E0", "#404848", "#F8B0D8", "#B0E8E8", "#F8F8F8", "#F03018"],
+  };
+  const content =
+    "# Overview\nA real project summary.\n# Scope\n- Research\n- Design\n# Timeline\nFour clear weeks.";
   const html = buildBrandedHtml(
-    { docTitle: "پروپوزال", content: "# خلاصه\\nمتن" },
-    {},
-    "",
-    {},
-    cover,
+    {
+      docTitle: "Project Proposal",
+      subtitle: "Reference-inspired and editable",
+      content,
+      references: [
+        {
+          role: "template",
+          extractedText: `[rolenegar-template-style:${JSON.stringify(sourceStyle)}]`,
+        },
+      ],
+    },
+    { name: "Northstar Studio" },
   );
-  assert.match(html, /class="reference-cover"/);
-  assert.match(html, /data:image\/png;base64,aGVsbG8=/);
-  assert.match(html, /break-after:page/);
-  assert.ok(html.indexOf("reference-cover") < html.indexOf("<main>"));
+  assert.match(html, /class="designer-page cover-page"/);
+  assert.match(html, /class="designer-page contents-page/);
+  assert.match(html, /class="designer-page spread-page/);
+  assert.match(html, /#30A8E0/);
+  assert.match(html, /#F8B0D8/);
+  assert.match(html, /Overview/);
+  assert.match(html, /Research/);
+  assert.match(html, /Project Proposal/);
+  assert.doesNotMatch(html, /class="reference-cover"/);
+  assert.equal((html.match(/class="designer-page/g) || []).length, 4);
+  assert.match(html, /@page spread\{size:A4 landscape/);
 });
 
 test("unsafe identity values fall back and TXT retains brand text", () => {

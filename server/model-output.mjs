@@ -6,6 +6,18 @@ const COLOR_SLOTS = new Set([
   "ink",
 ]);
 const FONT_OPTIONS = new Set(["Vazirmatn", "Tahoma", "Arial"]);
+const TEMPLATE_PROFILE_OPTIONS = {
+  composition: new Set(["sidebar", "two-column", "single-column", "editorial"]),
+  pageOrientation: new Set(["portrait", "landscape"]),
+  density: new Set(["airy", "balanced", "compact"]),
+  coverStyle: new Set(["minimal", "split", "full-bleed", "none"]),
+  headerStyle: new Set(["plain", "rule", "band", "running"]),
+  titleAlignment: new Set(["start", "center", "end"]),
+  sectionTreatment: new Set(["plain", "numbered", "rule", "panel"]),
+  decorativeMotif: new Set(["none", "geometric", "editorial", "organic"]),
+  imageTreatment: new Set(["none", "inline", "full-bleed", "cropped-panel"]),
+  sidebarSide: new Set(["left", "right"]),
+};
 
 function readJsonResponse(raw) {
   const text = String(raw || "").trim();
@@ -29,6 +41,29 @@ function readJsonResponse(raw) {
   return null;
 }
 
+function safeTemplateProfile(proposed) {
+  if (!proposed || typeof proposed !== "object" || Array.isArray(proposed))
+    return null;
+  const profile = { version: 1 };
+  for (const [field, allowed] of Object.entries(TEMPLATE_PROFILE_OPTIONS)) {
+    if (allowed.has(proposed[field])) profile[field] = proposed[field];
+  }
+  const ratio = Number(proposed.sidebarRatio);
+  if (Number.isFinite(ratio))
+    profile.sidebarRatio = Math.max(0.22, Math.min(0.48, ratio));
+  const whitespaceScale = Number(proposed.whitespaceScale);
+  if (Number.isFinite(whitespaceScale))
+    profile.whitespaceScale = Math.max(0.8, Math.min(1.25, whitespaceScale));
+  if (
+    !profile.composition ||
+    !profile.pageOrientation ||
+    !profile.density ||
+    !profile.sectionTreatment
+  )
+    return null;
+  return profile;
+}
+
 function safeModelDesign(proposed, current = {}) {
   if (!proposed || typeof proposed !== "object" || Array.isArray(proposed))
     return null;
@@ -45,6 +80,8 @@ function safeModelDesign(proposed, current = {}) {
     }
   }
   if (FONT_OPTIONS.has(proposed.font)) next.font = proposed.font;
+  const templateProfile = safeTemplateProfile(proposed.templateProfile);
+  if (templateProfile) next.templateProfile = templateProfile;
   if (Array.isArray(proposed.colors)) {
     for (const color of proposed.colors.slice(0, 5)) {
       if (

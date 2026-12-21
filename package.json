@@ -2,6 +2,8 @@
   "name": "naghshegar-studio",
   "private": true,
   "version": "0.1.0",
+  "description": "Enterprise Persian RTL document design desktop client",
+  "author": "RoleNegar Studio",
   "type": "module",
   "scripts": {
     "dev": "concurrently -k -n api,web \"node --env-file-if-exists=.env server.mjs\" \"vite\"",
@@ -19,14 +21,17 @@
     "sample:proposal": "node scripts/sample-proposal-workflow.mjs"
   },
   "dependencies": {
+    "@antv/infographic": "^0.2.20",
     "@aws-sdk/client-s3": "^3.1194.0",
     "@fontsource-variable/vazirmatn": "^5.3.1",
     "@napi-rs/canvas": "^1.2.1",
     "@tesseract.js-data/eng": "^1.0.0",
     "@tesseract.js-data/fas": "^1.0.0",
     "docx": "^9.18.0",
+    "echarts": "^6.1.0",
     "lucide-react": "^1.94.0",
     "mammoth": "^1.13.1",
+    "mermaid": "^13.0.0",
     "openid-client": "^6.9.1",
     "pdfjs-dist": "^6.5.438",
     "pg": "^8.23.1",

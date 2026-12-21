@@ -29,7 +29,7 @@ assert.match(template.text, /خلاصه اجرایی/);
 assert.match(template.text, /سوابق شغلی/);
 assert.match(template.text, /مهارتهای تخصصی/);
 const profileMatch = template.text.match(
-  /\[rolenegar-template-style:(\{[^\]]+\})\]/,
+  /\[rolenegar-template-style:(\{.*\})\]/,
 );
 assert.ok(profileMatch, "PDF design palette/layout profile was not extracted");
 const templateProfile = {

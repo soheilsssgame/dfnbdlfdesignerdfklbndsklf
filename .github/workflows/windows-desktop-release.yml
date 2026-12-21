@@ -1,0 +1,54 @@
+name: Windows desktop release
+
+on:
+  push:
+    branches:
+      - arena/0e130b53-dfnbdlfdesignerdfklbndsklf
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.13.1
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run tests
+        run: node --test
+
+      - name: Build web application
+        run: npm run build
+
+      - name: Package Windows installer
+        run: npm run desktop:dist:win
+
+      - name: Publish installer as a GitHub prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $tag = "desktop-build-$env:GITHUB_RUN_NUMBER-$($env:GITHUB_SHA.Substring(0, 7))"
+          $version = node -p "require('./package.json').version"
+          $installer = "artifacts/desktop/RoleNegar-Setup-$version-x64.exe"
+          if (-not (Test-Path $installer)) { throw "Installer not found: $installer" }
+          $notes = @'
+          Windows x64 installer for the RoleNegar desktop client.
+
+          Important: this installer is a desktop client, not a standalone backend. On first launch, enter the HTTPS URL of a deployed RoleNegar server that has its database, enterprise identity provider, secure file storage, and AI provider configured. The setup screen checks server readiness before opening the application. This build is unsigned; Windows may show a SmartScreen warning.
+
+          The application code and automated tests are included in the source branch. No demo projects or seeded user data are included in the client.
+          '@
+          $notes | Set-Content -Path release-notes.txt -Encoding utf8
+          gh release create $tag $installer --title "RoleNegar Studio Windows $tag" --notes-file release-notes.txt --prerelease --target $env:GITHUB_SHA
