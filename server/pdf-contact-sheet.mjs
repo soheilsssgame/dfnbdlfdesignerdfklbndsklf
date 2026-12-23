@@ -23,7 +23,9 @@ export async function renderPdfTemplateContactSheet(
       document.numPages - startPage + 1,
     );
     const columns = pageCount === 1 ? 1 : 2;
-    const cellWidth = Math.floor(Math.min(1600, Math.max(600, maxWidth)) / columns);
+    const cellWidth = Math.floor(
+      Math.min(1600, Math.max(600, maxWidth)) / columns,
+    );
     const cellHeight = Math.round(cellWidth * 1.28) + 34;
     const rows = Math.ceil(pageCount / columns);
     const sheet = createCanvas(columns * cellWidth, rows * cellHeight);

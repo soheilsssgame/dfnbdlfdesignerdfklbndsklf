@@ -52,10 +52,23 @@ test("reference design profile accepts only bounded layout tokens from visible s
           titleAlignment: "start",
           sectionTreatment: "numbered",
           decorativeMotif: "geometric",
+          backgroundTreatment: "editorial-grid",
+          logoPosition: "bottom-left",
+          logoScale: 0.18,
           imageTreatment: "cropped-panel",
           sidebarSide: "right",
           sidebarRatio: 0.37,
           whitespaceScale: 2.5,
+          includeContents: true,
+          includeClosingPage: true,
+          referencePages: {
+            coverPage: 1,
+            contentsPage: 5,
+            sectionDividerPage: 10,
+            bodyPage: 7,
+            closingPage: 33,
+            uncheckedPage: 999,
+          },
           executable: "alert(1)",
         },
       },
@@ -66,6 +79,19 @@ test("reference design profile accepts only bounded layout tokens from visible s
   assert.equal(result.design.templateProfile.pageOrientation, "square");
   assert.equal(result.design.templateProfile.sidebarRatio, 0.37);
   assert.equal(result.design.templateProfile.whitespaceScale, 1.25);
+  assert.equal(
+    result.design.templateProfile.backgroundTreatment,
+    "editorial-grid",
+  );
+  assert.equal(result.design.templateProfile.logoPosition, "bottom-left");
+  assert.equal(result.design.templateProfile.logoScale, 0.18);
+  assert.equal(result.design.templateProfile.includeContents, true);
+  assert.equal(result.design.templateProfile.referencePages.coverPage, 1);
+  assert.equal(result.design.templateProfile.referencePages.closingPage, 33);
+  assert.equal(
+    "uncheckedPage" in result.design.templateProfile.referencePages,
+    false,
+  );
   assert.equal("executable" in result.design.templateProfile, false);
 });
 
@@ -74,6 +100,29 @@ test("legacy Markdown responses remain accepted without inventing a design", () 
     content: "# عنوان\nمتن",
     design: null,
   });
+});
+
+test("model can ask bounded clarifying questions before changing a document", () => {
+  const result = parseModelResponse(
+    JSON.stringify({
+      content: "",
+      design: null,
+      questions: [
+        "مخاطب اصلی کیست؟",
+        "اندازهٔ صفحه چه باشد؟",
+        "سؤال سوم؟",
+        "سؤال چهارم",
+      ],
+    }),
+    {},
+  );
+  assert.equal(result.content, "");
+  assert.equal(result.design, null);
+  assert.deepEqual(result.questions, [
+    "مخاطب اصلی کیست؟",
+    "اندازهٔ صفحه چه باشد؟",
+    "سؤال سوم؟",
+  ]);
 });
 
 test("fenced JSON response can be parsed", () => {

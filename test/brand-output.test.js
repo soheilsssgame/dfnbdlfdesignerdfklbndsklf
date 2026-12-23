@@ -125,7 +125,7 @@ test("proposal exports use a multi-page vector design with editable sections and
     },
     { name: "Northstar Studio" },
   );
-  assert.match(html, /class="designer-page cover-page"/);
+  assert.match(html, /class="designer-page cover-page cover-bg-/);
   assert.match(html, /class="designer-page contents-page/);
   assert.match(html, /class="designer-page spread-page/);
   assert.match(html, /#30A8E0/);
@@ -136,6 +136,49 @@ test("proposal exports use a multi-page vector design with editable sections and
   assert.doesNotMatch(html, /class="reference-cover"/);
   assert.equal((html.match(/class="designer-page/g) || []).length, 4);
   assert.match(html, /@page spread\{size:A4 landscape/);
+});
+
+test("proposal pages inherit distinct portrait and landscape sizes from the PDF reference", () => {
+  const pageLayout = {
+    pages: [
+      { page: 1, width: 612, height: 792, blocks: [] },
+      { page: 2, width: 1224, height: 792, blocks: [] },
+      { page: 3, width: 1224, height: 792, blocks: [] },
+      { page: 4, width: 612, height: 792, blocks: [] },
+    ],
+  };
+  const layoutMarker = Buffer.from(JSON.stringify(pageLayout)).toString(
+    "base64",
+  );
+  const html = buildBrandedHtml(
+    {
+      docTitle: "Mixed-orientation proposal",
+      content: "# Overview\nA short proposal.",
+      references: [
+        {
+          role: "template",
+          extractedText: `[rolenegar-template-layout:${layoutMarker}]`,
+        },
+      ],
+    },
+    {
+      templateProfile: {
+        referencePages: {
+          coverPage: 1,
+          contentsPage: 2,
+          bodyPage: 3,
+          closingPage: 4,
+        },
+      },
+    },
+  );
+  assert.ok(html.includes("@page cover{size:A4 portrait"));
+  assert.ok(html.includes("@page contents{size:A4 landscape"));
+  assert.ok(html.includes("@page spread{size:A4 landscape"));
+  assert.ok(html.includes("@page closing{size:A4 portrait"));
+  assert.ok(html.includes(".cover-page{width:210mm;height:297mm"));
+  assert.ok(html.includes(".contents-page{width:297mm;height:210mm"));
+  assert.ok(html.includes(".closing-page{width:210mm;height:297mm"));
 });
 
 test("unsafe identity values fall back and TXT retains brand text", () => {
@@ -159,8 +202,19 @@ test("markdown rendering escapes raw HTML and converts tables", () => {
     renderMarkdownHtml(
       "<img src=x>\n- مورد\n\n| عنوان | مقدار |\n|---|---|\n| رنگ | آبی |",
     ),
-    '<p>&lt;img src=x&gt;</p>\n<ul class="content-list">\n<li>مورد</li>\n</ul>\n<table><thead><tr><th>عنوان</th><th>مقدار</th></tr></thead><tbody><tr><td>رنگ</td><td>آبی</td></tr></tbody></table>',
+    "<p>&lt;img src=x&gt;</p>\n<ul>\n<li>مورد</li>\n</ul>\n<table><thead><tr><th>عنوان</th><th>مقدار</th></tr></thead><tbody><tr><td>رنگ</td><td>آبی</td></tr></tbody></table>",
   );
+});
+
+test("Markdown semantics keep numbered steps, quotations, code, and safe links distinct", () => {
+  const html = renderMarkdownHtml(
+    "1. مرحلهٔ اول\n3) مرحلهٔ سوم\n> نقل‌قول مستند\nکد `x = 2` و [منبع](https://example.com)",
+  );
+  assert.match(html, /<ol start="1">/);
+  assert.match(html, /<li value="3">مرحلهٔ سوم<\/li>/);
+  assert.match(html, /<blockquote>نقل‌قول مستند<\/blockquote>/);
+  assert.match(html, /<code>x = 2<\/code>/);
+  assert.match(html, /href="https:\/\/example\.com" rel="noopener noreferrer"/);
 });
 
 test("standalone HTML embeds Vazirmatn font files when selected", () => {

@@ -5,6 +5,7 @@ import vazirmatnLatin from "@fontsource-variable/vazirmatn/files/vazirmatn-latin
 import vazirmatnLatinExt from "@fontsource-variable/vazirmatn/files/vazirmatn-latin-ext-wght-normal.woff2?inline";
 import { createRoot } from "react-dom/client";
 import { buildApprovedDesignMemory } from "../approved-design-memory.mjs";
+import { DEFAULT_DESIGN_INSTRUCTION } from "../shared/design-brief.mjs";
 import InfographicPreview from "./InfographicPreview.jsx";
 import {
   AlignRight,
@@ -616,21 +617,15 @@ function App() {
       setNotice(`حذف فایل انجام نشد: ${error.message}`);
     }
   };
-  const applyPrompt = async (mode = "design") => {
+  const applyPrompt = async (mode = "design", suppliedInstruction = "") => {
     if (session.role === "viewer") return;
-    const ask = prompt.trim();
+    const ask = String(suppliedInstruction || prompt).trim();
     if (!ask || busy || pendingEdit || !active) return;
     const visualTemplate = (active.references || []).find(
       (asset) =>
         asset.role === "template" &&
-        /\.(?:pdf|docx|png|jpe?g)$/i.test(asset.name || ""),
+        /\.(?:pdf|png|jpe?g)$/i.test(asset.name || ""),
     );
-    if (mode === "design" && /\.docx$/i.test(visualTemplate?.name || "")) {
-      setNotice(
-        "برای بازسازی وفادارِ چیدمان صفحات، فایل DOCX مرجع را به PDF تبدیل و نسخهٔ PDF را به‌عنوان قالب بارگذاری کن؛ متن و جدول‌های Word به‌تنهایی همهٔ ویژگی‌های دیداری صفحه را نشان نمی‌دهند.",
-      );
-      return;
-    }
     if (
       mode === "design" &&
       visualTemplate &&
@@ -695,6 +690,19 @@ function App() {
         method: "POST",
         body: { projectId: activeId, instruction: ask },
       });
+      if (Array.isArray(result.questions) && result.questions.length) {
+        setMessages((previous) => [
+          ...previous,
+          {
+            role: "assistant",
+            text: `برای اینکه طراحی را بر اساس نیاز واقعی بسازم، لطفاً به این سؤال‌ها جواب بده:\n${result.questions
+              .slice(0, 3)
+              .map((question, index) => `${index + 1}. ${question}`)
+              .join("\n")}`,
+          },
+        ]);
+        return;
+      }
       const next = result.content;
       const nextDesign = result.design || null;
       const source = result.provider || aiStatus.provider;
@@ -763,6 +771,174 @@ function App() {
       active ? buildBrandedText(active, active.design || defaultDesign) : "",
     [active],
   );
+  const composeTemplateArtwork = async (
+    artwork,
+    lines,
+    fontFamily = "Vazirmatn",
+    role = "cover",
+    logoData = "",
+    logoPosition = "top-right",
+    logoScale = 0.14,
+  ) => {
+    if (!artwork?.dataUrl) return artwork;
+    if (!Array.isArray(artwork.textSlots))
+      artwork = { ...artwork, textSlots: [] };
+    if (!artwork.textSlots.length && !(role === "cover" && logoData))
+      return artwork;
+    const image = new window.Image();
+    image.src = artwork.dataUrl;
+    await new Promise((resolve, reject) => {
+      image.onload = resolve;
+      image.onerror = reject;
+    });
+    const canvas = document.createElement("canvas");
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    const context = canvas.getContext("2d");
+    context.drawImage(image, 0, 0);
+    context.textAlign = "center";
+    context.textBaseline = "top";
+    context.direction = /[\u0600-\u08FF]/.test(lines.join(" ")) ? "rtl" : "ltr";
+    const allSlots = [...artwork.textSlots];
+    const slots =
+      role === "closing"
+        ? allSlots
+            .filter((slot) => Number(slot.y) >= 30 && Number(slot.y) <= 75)
+            .sort((a, b) => Number(a.y) - Number(b.y))
+        : allSlots.sort(
+            (a, b) => (Number(b.fontSizePt) || 0) - (Number(a.fontSizePt) || 0),
+          );
+    lines.forEach((value, index) => {
+      const text = String(value || "").trim();
+      if (!text) return;
+      const slot = slots[index];
+      const fallback = {
+        x: 15,
+        y: 47 + index * 7,
+        width: 70,
+        height: 5,
+        fontSizePt: 16,
+        color: "#FFFFFF",
+      };
+      const target = slot || fallback;
+      const maxWidth =
+        canvas.width * Math.max(0.1, Math.min(0.92, target.width / 100)) * 0.96;
+      let size = Math.max(
+        24,
+        Math.min(160, (Number(target.fontSizePt) || 16) * artwork.scale),
+      );
+      context.fillStyle = /^#[\da-f]{6}$/i.test(target.color || "")
+        ? target.color
+        : "#FFFFFF";
+      while (size > 18) {
+        context.font = `600 ${size}px "${fontFamily}", Tahoma, Arial, sans-serif`;
+        if (context.measureText(text).width <= maxWidth) break;
+        size *= 0.92;
+      }
+      const x =
+        (canvas.width * (Number(target.x) || 0)) / 100 +
+        (canvas.width * (Number(target.width) || 70)) / 200;
+      const y = (canvas.height * (Number(target.y) || 50)) / 100;
+      context.fillText(text, x, y, maxWidth);
+    });
+    if (
+      role === "cover" &&
+      /^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(logoData)
+    ) {
+      try {
+        const logo = new window.Image();
+        logo.src = logoData;
+        await new Promise((resolve, reject) => {
+          logo.onload = resolve;
+          logo.onerror = reject;
+        });
+        const scale = Math.max(0.08, Math.min(0.24, Number(logoScale) || 0.14));
+        const maxWidth = canvas.width * scale;
+        const maxHeight = canvas.height * 0.11;
+        const ratio = Math.min(
+          maxWidth / logo.naturalWidth,
+          maxHeight / logo.naturalHeight,
+        );
+        const width = logo.naturalWidth * ratio;
+        const height = logo.naturalHeight * ratio;
+        const margin = canvas.width * 0.055;
+        const left = logoPosition.endsWith("left")
+          ? margin
+          : logoPosition.endsWith("right")
+            ? canvas.width - width - margin
+            : (canvas.width - width) / 2;
+        const top = logoPosition.startsWith("bottom")
+          ? canvas.height - height - canvas.height * 0.06
+          : canvas.height * 0.055;
+        context.drawImage(logo, left, top, width, height);
+      } catch {
+        // A missing or invalid optional logo must not block document export.
+      }
+    }
+    return { ...artwork, composedDataUrl: canvas.toDataURL("image/png") };
+  };
+  const loadTemplateArtwork = async (project, design, logoData = "") => {
+    const pageMap = design?.templateProfile?.referencePages;
+    if (!pageMap) return {};
+    const template = project.references?.find(
+      (asset) => asset.role === "template" && /\.pdf$/i.test(asset.name || ""),
+    );
+    if (!template?.id) return {};
+    const pageFor = {
+      cover: pageMap.coverPage,
+      contents: pageMap.contentsPage,
+      divider: pageMap.sectionDividerPage,
+      body: pageMap.bodyPage,
+      closing: pageMap.closingPage,
+    };
+    const templateArtwork = {};
+    const contentSections = String(project.content || "").split(
+      /(?=^#{1,3}\s+)/m,
+    );
+    const finalSection = contentSections.at(-1) || "";
+    const finalHeading = finalSection.match(/^#{1,3}\s+(.+)$/m)?.[1]?.trim();
+    const finalCopy = finalSection
+      .split(/\r?\n/)
+      .find((line) => line.trim() && !/^#{1,6}\s/.test(line))
+      ?.replaceAll("**", "")
+      .slice(0, 120);
+    await Promise.all(
+      Object.entries(pageFor).map(async ([role, page]) => {
+        if (!Number.isInteger(page) || page < 1 || page > 200) return;
+        try {
+          let artwork = await requestApi(
+            `/api/assets/${template.id}/preview?page=${page}&art=1`,
+          );
+          const lines =
+            role === "cover"
+              ? [
+                  project.docTitle || project.title,
+                  project.subtitle || design.name || design.tagline,
+                ]
+              : role === "closing"
+                ? [finalHeading || "گام بعدی", finalCopy || design.tagline]
+                : [];
+          if (lines.some(Boolean))
+            artwork = await composeTemplateArtwork(
+              artwork,
+              lines,
+              design.font || "Vazirmatn",
+              role,
+              logoData,
+              design.templateProfile?.logoPosition || "top-right",
+              design.templateProfile?.logoScale || 0.14,
+            );
+          templateArtwork[role] = artwork;
+        } catch (error) {
+          console.warn(
+            `Could not load ${role} artwork:`,
+            error?.message || error,
+          );
+        }
+      }),
+    );
+    return Object.keys(templateArtwork).length ? { templateArtwork } : {};
+  };
   const editContent = (value) => {
     if (!editorHistoryTimer.current) {
       setHistory((prev) => [...prev.slice(-19), { ...active }]);
@@ -824,7 +1000,11 @@ function App() {
         };
       }
       const logoData = await getLogoDataUrl(active);
-      const activeDesign = active.design || defaultDesign;
+      const baseDesign = active.design || defaultDesign;
+      const activeDesign = {
+        ...baseDesign,
+        ...(await loadTemplateArtwork(active, baseDesign, logoData)),
+      };
       const doc = await createWordDocument(
         active,
         logoData,
@@ -857,10 +1037,376 @@ function App() {
     );
     setShowExport(false);
   };
+  const exportMarkdown = () => {
+    downloadBlob(
+      new Blob([active.content || ""], { type: "text/markdown;charset=utf-8" }),
+      `${safeName(active.docTitle)}.md`,
+    );
+    setShowExport(false);
+  };
+  const exportJson = () => {
+    const data = {
+      title: active.docTitle,
+      subtitle: active.subtitle,
+      content: active.content,
+      outputFormat: active.outputFormat,
+      design: active.design,
+    };
+    downloadBlob(
+      new Blob([JSON.stringify(data, null, 2)], {
+        type: "application/json;charset=utf-8",
+      }),
+      `${safeName(active.docTitle)}.json`,
+    );
+    setShowExport(false);
+  };
+  const exportCsv = () => {
+    const rows = (active.content || "")
+      .split(/\r?\n/)
+      .filter((line) => line.trim().startsWith("|"))
+      .map((line) =>
+        line
+          .trim()
+          .replace(/^\||\|$/g, "")
+          .split("|")
+          .map((cell) => cell.trim()),
+      )
+      .filter((row) => !row.every((cell) => /^:?-{2,}:?$/.test(cell)));
+    const csv = rows
+      .map((row) =>
+        row.map((cell) => `"${cell.replaceAll('"', '""')}"`).join(","),
+      )
+      .join("\r\n");
+    downloadBlob(
+      new Blob([`\uFEFF${csv}`], { type: "text/csv;charset=utf-8" }),
+      `${safeName(active.docTitle)}.csv`,
+    );
+    setShowExport(false);
+  };
+  const exportXlsx = async () => {
+    try {
+      const { exportSpreadsheetXlsx } = await import("./spreadsheetExport.js");
+      const blob = await exportSpreadsheetXlsx(active.docTitle, active.content);
+      downloadBlob(blob, `${safeName(active.docTitle)}.xlsx`);
+      setShowExport(false);
+    } catch (error) {
+      setNotice(`ساخت Excel انجام نشد: ${error.message}`);
+    }
+  };
+  const exportPptx = async () => {
+    try {
+      const module = await import("pptxgenjs");
+      const PptxGenJS = module.default || module;
+      const pptx = new PptxGenJS();
+      const design = active.design || defaultDesign;
+      const logoData = await getLogoDataUrl(active);
+      const activeDesign = {
+        ...design,
+        ...(await loadTemplateArtwork(active, design, logoData)),
+      };
+      const profile = activeDesign.templateProfile || {};
+      const colors = brandTokens(activeDesign);
+      const artwork = activeDesign.templateArtwork || {};
+      const orientation = profile.pageOrientation;
+      const slideWidth =
+        orientation === "square"
+          ? 10
+          : orientation === "portrait"
+            ? 7.5
+            : 13.333;
+      const slideHeight =
+        orientation === "square" ? 10 : orientation === "portrait" ? 10 : 7.5;
+      if (orientation === "square" || orientation === "portrait") {
+        pptx.defineLayout({
+          name: "CUSTOM_DESIGN",
+          width: slideWidth,
+          height: slideHeight,
+        });
+        pptx.layout = "CUSTOM_DESIGN";
+      } else pptx.layout = "LAYOUT_WIDE";
+      pptx.author = "نقش‌نگار";
+      pptx.subject = active.subtitle || "";
+      pptx.title = active.docTitle || "Presentation";
+      pptx.theme = {
+        headFontFace: "Vazirmatn",
+        bodyFontFace: "Vazirmatn",
+        lang: "fa-IR",
+      };
+      const sections = [];
+      let current = { title: active.docTitle, lines: [] };
+      for (const line of String(active.content || "").split(/\r?\n/)) {
+        const heading = line.match(/^#{1,3}\s+(.+)$/);
+        if (heading) {
+          if (current.lines.length) sections.push(current);
+          current = { title: heading[1], lines: [] };
+        } else if (line.trim())
+          current.lines.push(line.replace(/^[-*]\s+/, "• "));
+      }
+      if (current.lines.length) sections.push(current);
+      const logoPosition = [
+        "top-left",
+        "top-right",
+        "top-center",
+        "bottom-left",
+        "bottom-right",
+      ].includes(profile.logoPosition)
+        ? profile.logoPosition
+        : "top-right";
+      let logoSize = null;
+      if (
+        /^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(logoData || "")
+      ) {
+        const logoImage = new window.Image();
+        logoImage.src = logoData;
+        await new Promise((resolve, reject) => {
+          logoImage.onload = resolve;
+          logoImage.onerror = reject;
+        });
+        const scale = Math.min(
+          1.25 / logoImage.naturalWidth,
+          0.62 / logoImage.naturalHeight,
+          1,
+        );
+        logoSize = {
+          w: Math.max(0.12, logoImage.naturalWidth * scale),
+          h: Math.max(0.12, logoImage.naturalHeight * scale),
+        };
+      }
+      const addLogo = (slide, large = false) => {
+        if (!logoData || !logoSize) return;
+        const margin = large ? 0.55 : 0.48;
+        const x = logoPosition.endsWith("left")
+          ? margin
+          : logoPosition.endsWith("right")
+            ? slideWidth - logoSize.w - margin
+            : (slideWidth - logoSize.w) / 2;
+        const y = logoPosition.startsWith("bottom")
+          ? slideHeight - logoSize.h - 0.45
+          : large
+            ? 0.55
+            : 0.24;
+        slide.addImage({
+          data: logoData,
+          x,
+          y,
+          w: logoSize.w,
+          h: logoSize.h,
+          altText: active.design?.name || active.logoName || "Brand logo",
+        });
+      };
+      const addBackground = (slide, pageArtwork = null) => {
+        if (pageArtwork?.dataUrl) {
+          slide.addImage({
+            data: pageArtwork.dataUrl,
+            x: 0,
+            y: 0,
+            w: slideWidth,
+            h: slideHeight,
+          });
+        } else {
+          slide.background = { color: colors.primary.replace("#", "") };
+          slide.addShape(pptx.ShapeType.rect, {
+            x: 0,
+            y: 0,
+            w: slideWidth,
+            h: slideHeight,
+            line: { color: colors.primary.replace("#", ""), transparency: 100 },
+            fill: { color: colors.primary.replace("#", "") },
+          });
+          if (profile.backgroundTreatment !== "minimal") {
+            slide.addShape(pptx.ShapeType.ellipse, {
+              x: slideWidth * 0.73,
+              y: slideHeight * 0.03,
+              w: slideWidth * 0.22,
+              h: slideHeight * 0.34,
+              line: {
+                color: colors.secondary.replace("#", ""),
+                transparency: 100,
+              },
+              fill: {
+                color: colors.secondary.replace("#", ""),
+                transparency: 24,
+              },
+            });
+            slide.addShape(pptx.ShapeType.ellipse, {
+              x: slideWidth * 0.79,
+              y: slideHeight * 0.1,
+              w: slideWidth * 0.14,
+              h: slideHeight * 0.22,
+              line: {
+                color: colors.surface.replace("#", ""),
+                transparency: 28,
+                width: 1.2,
+              },
+              fill: {
+                color: colors.primary.replace("#", ""),
+                transparency: 100,
+              },
+            });
+            slide.addShape(pptx.ShapeType.rect, {
+              x: 0,
+              y: slideHeight * 0.89,
+              w: slideWidth,
+              h: slideHeight * 0.11,
+              line: {
+                color: colors.accent.replace("#", ""),
+                transparency: 100,
+              },
+              fill: { color: colors.accent.replace("#", ""), transparency: 18 },
+            });
+          }
+          if (profile.backgroundTreatment === "editorial-grid") {
+            for (let lineIndex = 1; lineIndex <= 5; lineIndex++) {
+              const y = slideHeight * (0.18 + lineIndex * 0.1);
+              slide.addShape(pptx.ShapeType.line, {
+                x: slideWidth * 0.06,
+                y,
+                w: slideWidth * 0.88,
+                h: 0,
+                line: {
+                  color: colors.surface.replace("#", ""),
+                  transparency: 83,
+                  width: 0.45,
+                },
+              });
+            }
+          }
+          if (profile.decorativeMotif === "geometric") {
+            slide.addShape(pptx.ShapeType.rect, {
+              x: slideWidth * 0.76,
+              y: slideHeight * 0.48,
+              w: slideWidth * 0.18,
+              h: slideHeight * 0.2,
+              rotate: 18,
+              line: {
+                color: colors.accent.replace("#", ""),
+                transparency: 65,
+                width: 1,
+              },
+              fill: {
+                color: colors.accent.replace("#", ""),
+                transparency: 100,
+              },
+            });
+          }
+        }
+        slide.addShape(pptx.ShapeType.line, {
+          x: slideWidth * 0.055,
+          y: slideHeight * 0.105,
+          w: slideWidth * 0.89,
+          h: 0,
+          line: { color: colors.accent.replace("#", ""), width: 1.4 },
+        });
+        slide.addText(active.docTitle || "", {
+          x: slideWidth * 0.055,
+          y: slideHeight * 0.035,
+          w: logoSize ? slideWidth * 0.76 : slideWidth * 0.89,
+          h: slideHeight * 0.045,
+          fontFace: "Vazirmatn",
+          fontSize: 9,
+          color: colors.surface.replace("#", ""),
+          align: "right",
+          rtlMode: true,
+          margin: 0,
+        });
+        addLogo(slide, pageArtwork === artwork.cover);
+      };
+      const cover = pptx.addSlide();
+      addBackground(cover, artwork.cover);
+      cover.addText(active.docTitle || "", {
+        x: slideWidth * 0.09,
+        y: slideHeight * 0.34,
+        w: slideWidth * 0.82,
+        h: slideHeight * 0.19,
+        fontFace: "Vazirmatn",
+        fontSize: orientation === "portrait" ? 30 : 34,
+        bold: true,
+        color: (artwork.cover ? colors.ink : colors.surface).replace("#", ""),
+        align: "right",
+        rtlMode: true,
+        breakLine: false,
+        fit: "shrink",
+      });
+      cover.addText(active.subtitle || "", {
+        x: slideWidth * 0.09,
+        y: slideHeight * 0.55,
+        w: slideWidth * 0.82,
+        h: slideHeight * 0.1,
+        fontFace: "Vazirmatn",
+        fontSize: 17,
+        color: (artwork.cover ? colors.ink : colors.secondary).replace("#", ""),
+        align: "right",
+        rtlMode: true,
+        fit: "shrink",
+      });
+      sections.forEach((section, index) => {
+        const slide = pptx.addSlide();
+        addBackground(slide, artwork.body);
+        if (artwork.body?.dataUrl)
+          slide.addShape(pptx.ShapeType.rect, {
+            x: slideWidth * 0.055,
+            y: slideHeight * 0.19,
+            w: slideWidth * 0.89,
+            h: slideHeight * 0.72,
+            line: { color: "FFFFFF", transparency: 100 },
+            fill: { color: "FFFFFF", transparency: 7 },
+          });
+        slide.addText(section.title, {
+          x: slideWidth * 0.07,
+          y: slideHeight * 0.15,
+          w: slideWidth * 0.86,
+          h: slideHeight * 0.12,
+          fontFace: "Vazirmatn",
+          fontSize: orientation === "portrait" ? 22 : 25,
+          bold: true,
+          color: (artwork.body ? colors.ink : colors.surface).replace("#", ""),
+          align: "right",
+          rtlMode: true,
+          fit: "shrink",
+        });
+        slide.addText(section.lines.join("\n"), {
+          x: slideWidth * 0.075,
+          y: slideHeight * 0.31,
+          w: slideWidth * 0.84,
+          h: slideHeight * 0.56,
+          fontFace: "Vazirmatn",
+          fontSize: 16,
+          color: (artwork.body ? colors.ink : colors.surface).replace("#", ""),
+          align: "right",
+          valign: "mid",
+          rtlMode: true,
+          breakLine: false,
+          bullet: { indent: 20 },
+          paraSpaceAfterPt: 10,
+          fit: "shrink",
+        });
+        slide.addText(String(index + 1).padStart(2, "0"), {
+          x: slideWidth * 0.86,
+          y: slideHeight * 0.9,
+          w: slideWidth * 0.07,
+          h: slideHeight * 0.05,
+          fontFace: "Vazirmatn",
+          fontSize: 11,
+          color: colors.accent.replace("#", ""),
+          align: "right",
+          rtlMode: true,
+        });
+      });
+      const blob = await pptx.write({ outputType: "blob" });
+      downloadBlob(blob, `${safeName(active.docTitle)}.pptx`);
+      setShowExport(false);
+    } catch (error) {
+      setNotice(`ساخت PowerPoint انجام نشد: ${error.message}`);
+    }
+  };
   const exportHtml = async () => {
     try {
       const logoData = await getLogoDataUrl(active);
-      const activeDesign = active.design || defaultDesign;
+      const baseDesign = active.design || defaultDesign;
+      const activeDesign = {
+        ...baseDesign,
+        ...(await loadTemplateArtwork(active, baseDesign, logoData)),
+      };
       const html = buildBrandedHtml(
         active,
         activeDesign,
@@ -885,7 +1431,11 @@ function App() {
     }
     try {
       const logoData = await getLogoDataUrl(active);
-      const activeDesign = active.design || defaultDesign;
+      const baseDesign = active.design || defaultDesign;
+      const activeDesign = {
+        ...baseDesign,
+        ...(await loadTemplateArtwork(active, baseDesign, logoData)),
+      };
       const html = buildBrandedHtml(
         active,
         activeDesign,
@@ -1192,6 +1742,46 @@ function App() {
                         <span>
                           <b>متن ساده</b>
                           <small>TXT</small>
+                        </span>
+                        <ChevronLeft size={15} />
+                      </button>
+                      <button onClick={exportPptx}>
+                        <span className="format-badge pdf">P</span>
+                        <span>
+                          <b>ارائه</b>
+                          <small>PowerPoint · PPTX</small>
+                        </span>
+                        <ChevronLeft size={15} />
+                      </button>
+                      <button onClick={exportXlsx}>
+                        <span className="format-badge word">X</span>
+                        <span>
+                          <b>صفحه‌گسترده</b>
+                          <small>Excel · XLSX</small>
+                        </span>
+                        <ChevronLeft size={15} />
+                      </button>
+                      <button onClick={exportMarkdown}>
+                        <span className="format-badge txt">M</span>
+                        <span>
+                          <b>Markdown</b>
+                          <small>MD · ساختار تیترها حفظ می‌شود</small>
+                        </span>
+                        <ChevronLeft size={15} />
+                      </button>
+                      <button onClick={exportCsv}>
+                        <span className="format-badge txt">C</span>
+                        <span>
+                          <b>دادهٔ جدولی</b>
+                          <small>CSV · جدول‌های سند</small>
+                        </span>
+                        <ChevronLeft size={15} />
+                      </button>
+                      <button onClick={exportJson}>
+                        <span className="format-badge web">{"{}"}</span>
+                        <span>
+                          <b>دادهٔ ساخت‌یافته</b>
+                          <small>JSON</small>
                         </span>
                         <ChevronLeft size={15} />
                       </button>
@@ -1880,6 +2470,17 @@ function ChatPage({
                   ? `${attachments.filter((file) => ["text-ready", "template-ready"].includes(file.processingStatus)).length} منبع متنیِ آماده برای جست‌وجو`
                   : "تغییر سند فقط پس از مقایسه و تأیید شما اعمال می‌شود"}
               </small>
+              {mode === "design" && (
+                <button
+                  className="default-design-button"
+                  type="button"
+                  disabled={busy || readOnly}
+                  onClick={() => onSend("design", DEFAULT_DESIGN_INSTRUCTION)}
+                  title="تحلیل مرجع، پرسیدن سؤال ضروری و طراحی کامل محتوا"
+                >
+                  <WandSparkles size={12} /> طراحی حرفه‌ای با تنظیم پیش‌فرض
+                </button>
+              )}
             </div>
             <textarea
               value={prompt}

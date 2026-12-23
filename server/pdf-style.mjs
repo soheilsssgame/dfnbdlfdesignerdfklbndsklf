@@ -185,11 +185,18 @@ export async function renderPdfTemplatePage(
   });
   try {
     const document = await loadingTask.promise;
-    if (!document.numPages || pageNumber < 1 || pageNumber > document.numPages)
+    const resolvedPage =
+      pageNumber === "last" ? document.numPages : Number(pageNumber);
+    if (
+      !document.numPages ||
+      !Number.isInteger(resolvedPage) ||
+      resolvedPage < 1 ||
+      resolvedPage > document.numPages
+    )
       throw new Error("Template page is out of range.");
-    const page = await document.getPage(pageNumber);
+    const page = await document.getPage(resolvedPage);
     const original = page.getViewport({ scale: 1 });
-    const scale = Math.min(2, maxWidth / original.width);
+    const scale = Math.min(3, maxWidth / original.width);
     const viewport = page.getViewport({ scale });
     const canvas = createCanvas(
       Math.ceil(viewport.width),
@@ -204,6 +211,8 @@ export async function renderPdfTemplatePage(
       buffer: canvas.toBuffer("image/png"),
       width: canvas.width,
       height: canvas.height,
+      page: resolvedPage,
+      totalPages: document.numPages,
     };
   } finally {
     await loadingTask.destroy();

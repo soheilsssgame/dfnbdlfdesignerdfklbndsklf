@@ -16,6 +16,19 @@ const TEMPLATE_PROFILE_OPTIONS = {
   sectionTreatment: new Set(["plain", "numbered", "rule", "panel"]),
   decorativeMotif: new Set(["none", "geometric", "editorial", "organic"]),
   imageTreatment: new Set(["none", "inline", "full-bleed", "cropped-panel"]),
+  backgroundTreatment: new Set([
+    "layered",
+    "gradient",
+    "editorial-grid",
+    "minimal",
+  ]),
+  logoPosition: new Set([
+    "top-left",
+    "top-right",
+    "top-center",
+    "bottom-left",
+    "bottom-right",
+  ]),
   sidebarSide: new Set(["left", "right"]),
 };
 
@@ -54,6 +67,27 @@ function safeTemplateProfile(proposed) {
   const whitespaceScale = Number(proposed.whitespaceScale);
   if (Number.isFinite(whitespaceScale))
     profile.whitespaceScale = Math.max(0.8, Math.min(1.25, whitespaceScale));
+  const logoScale = Number(proposed.logoScale);
+  if (Number.isFinite(logoScale))
+    profile.logoScale = Math.max(0.08, Math.min(0.24, logoScale));
+  for (const field of ["includeContents", "includeClosingPage"])
+    if (typeof proposed[field] === "boolean") profile[field] = proposed[field];
+  if (proposed.referencePages && typeof proposed.referencePages === "object") {
+    const pageMap = {};
+    for (const field of [
+      "coverPage",
+      "contentsPage",
+      "sectionDividerPage",
+      "bodyPage",
+      "closingPage",
+    ]) {
+      const value = proposed.referencePages[field];
+      if (value === null) pageMap[field] = null;
+      else if (Number.isInteger(value) && value >= 1 && value <= 200)
+        pageMap[field] = value;
+    }
+    if (Object.keys(pageMap).length) profile.referencePages = pageMap;
+  }
   if (
     !profile.composition ||
     !profile.pageOrientation ||
@@ -112,10 +146,21 @@ function safeModelDesign(proposed, current = {}) {
 export function parseModelResponse(raw, currentDesign = {}) {
   const parsed = readJsonResponse(raw);
   if (!parsed) return { content: String(raw || "").trim(), design: null };
-  if (typeof parsed.content !== "string" || !parsed.content.trim())
-    return { content: "", design: null };
+  const questions = Array.isArray(parsed.questions)
+    ? parsed.questions
+        .filter((question) => typeof question === "string")
+        .map((question) => question.trim().slice(0, 300))
+        .filter(Boolean)
+        .slice(0, 3)
+    : [];
+  const content =
+    typeof parsed.content === "string" ? parsed.content.trim() : "";
+  if (!content && questions.length)
+    return { content: "", design: null, questions };
+  if (!content) return { content: "", design: null, questions: [] };
   return {
-    content: parsed.content.trim(),
+    content,
     design: safeModelDesign(parsed.design, currentDesign),
+    questions: [],
   };
 }

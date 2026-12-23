@@ -54,29 +54,53 @@ export function escapeHtml(value = "") {
 export function renderMarkdownHtml(markdown = "") {
   const lines = String(markdown).split(/\r?\n/);
   const html = [];
-  let listOpen = false;
+  let listType = "";
   const closeList = () => {
-    if (listOpen) html.push("</ul>");
-    listOpen = false;
+    if (listType) html.push(`</${listType}>`);
+    listType = "";
+  };
+  const openList = (type, start) => {
+    if (listType === type) return;
+    closeList();
+    html.push(type === "ol" ? `<ol start="${start}">` : "<ul>");
+    listType = type;
   };
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index];
-    if (/^\s*-\s+/.test(line)) {
-      if (!listOpen) html.push('<ul class="content-list">');
-      listOpen = true;
-      html.push(`<li>${inlineMarkdown(line.replace(/^\s*-\s+/, ""))}</li>`);
+    const unordered = line.match(/^\s*[-*+]\s+(.+)$/);
+    const ordered = line.match(/^\s*(\d+)[.)]\s+(.+)$/);
+    if (unordered) {
+      openList("ul");
+      html.push(`<li>${inlineMarkdown(unordered[1])}</li>`);
+      continue;
+    }
+    if (ordered) {
+      openList("ol", Number(ordered[1]) || 1);
+      html.push(
+        `<li value="${Number(ordered[1]) || 1}">${inlineMarkdown(ordered[2])}</li>`,
+      );
       continue;
     }
     closeList();
+    const quote = line.match(/^\s*>\s?(.*)$/);
+    if (quote) {
+      html.push(`<blockquote>${inlineMarkdown(quote[1])}</blockquote>`);
+      continue;
+    }
+    if (/^\s*(?:---+|___+|\*\*\*+)\s*$/.test(line)) {
+      html.push("<hr>");
+      continue;
+    }
     if (!line.trim()) continue;
     if (line.trim().startsWith("|")) {
       const rows = [];
       while (index < lines.length && lines[index].trim().startsWith("|")) {
         rows.push(
           lines[index++]
-            .split("|")
-            .slice(1, -1)
-            .map((cell) => cell.trim()),
+            .trim()
+            .replace(/^\||\|$/g, "")
+            .split(/(?<!\\)\|/)
+            .map((cell) => cell.replace(/\\\|/g, "|").trim()),
         );
       }
       index--;
@@ -84,8 +108,9 @@ export function renderMarkdownHtml(markdown = "") {
         (row) => !row.every((cell) => /^:?-{2,}:?$/.test(cell)),
       );
       if (contentRows.length) {
+        const width = Math.max(...contentRows.map((row) => row.length));
         const renderRow = (cells, tag) =>
-          `<tr>${cells.map((cell) => `<${tag}>${inlineMarkdown(cell)}</${tag}>`).join("")}</tr>`;
+          `<tr>${Array.from({ length: width }, (_, cellIndex) => `<${tag}>${inlineMarkdown(cells[cellIndex] || "")}</${tag}>`).join("")}</tr>`;
         html.push(
           `<table><thead>${renderRow(contentRows[0], "th")}</thead><tbody>${contentRows
             .slice(1)
@@ -95,9 +120,9 @@ export function renderMarkdownHtml(markdown = "") {
       }
       continue;
     }
-    const heading = line.match(/^(#{1,3})\s+(.+)$/);
+    const heading = line.match(/^(#{1,6})\s+(.+)$/);
     if (heading) {
-      const level = Math.min(heading[1].length + 1, 4);
+      const level = Math.min(6, heading[1].length + 1);
       html.push(`<h${level}>${inlineMarkdown(heading[2])}</h${level}>`);
     } else {
       html.push(`<p>${inlineMarkdown(line)}</p>`);
@@ -108,7 +133,14 @@ export function renderMarkdownHtml(markdown = "") {
 }
 
 function inlineMarkdown(value) {
-  return escapeHtml(value).replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  return escapeHtml(value)
+    .replace(
+      /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g,
+      '<a href="$2" rel="noopener noreferrer">$1</a>',
+    )
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/(?<!\*)\*([^*]+)\*(?!\*)/g, "<em>$1</em>")
+    .replace(/`([^`]+)`/g, "<code>$1</code>");
 }
 
 function safeLogoSource(logo) {
@@ -311,21 +343,31 @@ function buildTemplateResumeHtml(project, profile, fonts = {}) {
 
 function proposalSections(markdown = "") {
   const sections = [];
-  let current = { title: "Overview", lines: [] };
+  let current = { title: "Overview", lines: [], level: 1 };
   for (const line of String(markdown).split(/\r?\n/)) {
     const heading = line.match(/^#{1,3}\s+(.+)$/);
     if (heading) {
-      if (current.lines.some((entry) => entry.trim())) sections.push(current);
-      current = { title: heading[1].trim(), lines: [] };
+      if (
+        current.title !== "Overview" ||
+        current.lines.some((entry) => entry.trim())
+      )
+        sections.push(current);
+      current = {
+        title: heading[1].trim(),
+        lines: [],
+        level: heading[0].match(/^#+/)?.[0].length || 1,
+      };
     } else current.lines.push(line);
   }
-  if (current.lines.some((entry) => entry.trim())) sections.push(current);
-  return sections
-    .map((section) => ({
-      ...section,
-      content: section.lines.join("\n").trim(),
-    }))
-    .filter((section) => section.content);
+  if (
+    current.title !== "Overview" ||
+    current.lines.some((entry) => entry.trim())
+  )
+    sections.push(current);
+  return sections.map((section) => ({
+    ...section,
+    content: section.lines.join("\n").trim(),
+  }));
 }
 
 function luminance(hex) {
@@ -398,6 +440,75 @@ function templatePalette(project, brand) {
   return { dark, blue, pink, red, aqua, paper, titleInk, tokens };
 }
 
+function safeArtworkDataUrl(value) {
+  return /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(value || "")
+    ? value
+    : "";
+}
+
+function artworkTextSlot(slot, text, className, rtl) {
+  const clean = String(text || "").trim();
+  if (!clean) return "";
+  const number = (value, fallback) =>
+    Number.isFinite(Number(value))
+      ? Math.max(0, Math.min(100, Number(value)))
+      : fallback;
+  const left = number(slot?.x, 15);
+  const top = number(slot?.y, 55);
+  const width = Math.min(92 - left, number(slot?.width, 70));
+  const fontSize = Math.max(8, Math.min(48, Number(slot?.fontSizePt) || 16));
+  const color = /^#[0-9A-F]{6}$/i.test(slot?.color || "")
+    ? slot.color
+    : "#FFFFFF";
+  return `<div class="${className}" style="left:${left}%;top:${top}%;width:${width}%;font-size:${fontSize}pt;color:${color};direction:${rtl ? "rtl" : "ltr"};text-align:center">${escapeHtml(clean)}</div>`;
+}
+
+function logoPositionStyle(position) {
+  if (position === "top-left") return "left:5%;top:5%";
+  if (position === "bottom-left") return "left:5%;bottom:5%";
+  if (position === "bottom-right") return "right:5%;bottom:5%";
+  if (position === "top-center")
+    return "left:50%;top:5%;transform:translateX(-50%)";
+  return "right:5%;top:5%";
+}
+
+function referencePageOrientations(project) {
+  const extractedText = project.references?.find(
+    (item) => item.role === "template" && item.extractedText,
+  )?.extractedText;
+  const marker = extractedText?.match(
+    /\[rolenegar-template-layout:([A-Za-z0-9+/=]+)\]/,
+  );
+  if (!marker) return {};
+  try {
+    const bytes = Uint8Array.from(atob(marker[1]), (character) =>
+      character.charCodeAt(0),
+    );
+    const layout = JSON.parse(new TextDecoder().decode(bytes));
+    return Object.fromEntries(
+      (layout.pages || []).flatMap((page, index) => {
+        const number = Number(page.page) || index + 1;
+        const width = Number(page.width);
+        const height = Number(page.height);
+        return Number.isInteger(number) && width > 0 && height > 0
+          ? [
+              [
+                number,
+                width > height * 1.04
+                  ? "landscape"
+                  : height > width * 1.04
+                    ? "portrait"
+                    : "square",
+              ],
+            ]
+          : [];
+      }),
+    );
+  } catch {
+    return {};
+  }
+}
+
 function buildProposalDesignerHtml(project, brand, logo, fonts) {
   const theme = templatePalette(project, brand);
   const { tokens } = theme;
@@ -412,6 +523,42 @@ function buildProposalDesignerHtml(project, brand, logo, fonts) {
   const subtitle = escapeHtml(project.subtitle || brand.tagline || "");
   const brandName = escapeHtml(brand.name || "Project Studio");
   const logoSource = safeLogoSource(logo);
+  const templateProfile = brand.templateProfile || {};
+  const logoPosition = [
+    "top-left",
+    "top-right",
+    "top-center",
+    "bottom-left",
+    "bottom-right",
+  ].includes(templateProfile.logoPosition)
+    ? templateProfile.logoPosition
+    : "top-right";
+  const logoScale = Math.max(
+    0.08,
+    Math.min(0.24, Number(templateProfile.logoScale) || 0.14),
+  );
+  const referenceLogo = logoSource
+    ? `<img class="reference-brand-logo" src="${logoSource}" alt="${escapeHtml(brand.name || "Brand logo")}" style="${logoPositionStyle(logoPosition)};width:${logoScale * 100}%">`
+    : "";
+  const pageLogo = logoSource
+    ? `<img class="page-brand-logo" src="${logoSource}" alt="${escapeHtml(brand.name || "Brand logo")}">`
+    : "";
+  const backgroundTreatment = [
+    "layered",
+    "gradient",
+    "editorial-grid",
+    "minimal",
+  ].includes(templateProfile.backgroundTreatment)
+    ? templateProfile.backgroundTreatment
+    : "layered";
+  const decorativeMotifClass = [
+    "none",
+    "geometric",
+    "editorial",
+    "organic",
+  ].includes(templateProfile.decorativeMotif)
+    ? templateProfile.decorativeMotif
+    : "geometric";
   const sections = proposalSections(project.content);
   const groups = [];
   for (let index = 0; index < sections.length; index += 2)
@@ -422,11 +569,27 @@ function buildProposalDesignerHtml(project, brand, logo, fonts) {
         `<li><span class="toc-number">${String(index + 1).padStart(2, "0")}</span><span>${escapeHtml(section.title)}</span><b>${String(index + 1).padStart(2, "0")}</b></li>`,
     )
     .join("");
-  const cover = `<section class="designer-page cover-page"><div class="cover-shapes" aria-hidden="true"><i class="shape shape-red"></i><i class="shape shape-pink"></i><i class="shape shape-aqua"></i><i class="shape shape-orbit"></i></div><div class="cover-top"><div class="brand-lockup">${logoSource ? `<img src="${logoSource}" alt="">` : ""}<span>${brandName}${brand.tagline ? `<small>${escapeHtml(brand.tagline)}</small>` : ""}</span></div><span class="cover-mark">00 / ${rtl ? "پروپوزال پروژه" : "PROJECT PROPOSAL"}</span></div><div class="cover-title"><p class="eyebrow">${rtl ? "پیشنهاد همکاری" : "A PROPOSAL FOR YOUR NEXT PROJECT"}</p><h1>${title}</h1>${subtitle ? `<p class="cover-subtitle">${subtitle}</p>` : ""}</div><div class="cover-meta"><div><span>${rtl ? "تهیه‌شده برای" : "PREPARED FOR"}</span><strong>${escapeHtml(brand.clientName || (rtl ? "تیم پروژه" : "Project stakeholders"))}</strong></div><div><span>${rtl ? "تهیه‌شده توسط" : "PREPARED BY"}</span><strong>${brandName}</strong></div><div><span>${rtl ? "وضعیت" : "DOCUMENT"}</span><strong>${rtl ? "نمونه برای بازبینی" : "DESIGN EDITION · REVIEW DRAFT"}</strong></div></div></section>`;
-  const contents =
-    sections.length > 1
-      ? `<section class="designer-page contents-page"><div class="contents-dark"><p class="eyebrow">${rtl ? "راهنمای سند" : "THE PROPOSAL"}</p><h2>${rtl ? "فهرست" : "Table of contents"}<sup>*</sup></h2><div class="contents-orbit" aria-hidden="true"></div><p class="contents-note">${rtl ? "هر بخش برای تصمیم‌گیری روشن و مرور سریع چیده شده است." : "A clear route from the brief to the work, plan and next step."}</p></div><div class="contents-list"><div class="contents-heading"><span>${brandName}</span><b>${rtl ? "ساختار پیشنهادی" : "OUR PLAN"}</b></div><ol>${tocEntries}</ol><div class="contents-foot">${rtl ? "پروپوزال طراحی‌شده بر اساس مرجع" : "A PURPOSE-BUILT PROJECT PROPOSAL"}</div></div></section>`
-      : "";
+  const artwork = brand.templateArtwork || {};
+  const coverArtwork = artwork.cover;
+  const coverImage = safeArtworkDataUrl(coverArtwork?.dataUrl);
+  const coverSlots = [...(coverArtwork?.textSlots || [])].sort(
+    (a, b) => (Number(b.fontSizePt) || 0) - (Number(a.fontSizePt) || 0),
+  );
+  const cover = coverImage
+    ? `<section class="designer-page cover-page reference-art-page" style="background-image:url('${coverImage}')">${referenceLogo}${artworkTextSlot(coverSlots[0], project.docTitle || project.title || title, "reference-cover-title", rtl)}${artworkTextSlot(coverSlots[1], project.subtitle || brand.clientName || subtitle, "reference-cover-subtitle", rtl)}</section>`
+    : `<section class="designer-page cover-page cover-bg-${backgroundTreatment} cover-motif-${decorativeMotifClass}"><div class="cover-shapes" aria-hidden="true"><i class="shape shape-red"></i><i class="shape shape-pink"></i><i class="shape shape-aqua"></i><i class="shape shape-orbit"></i></div><div class="cover-top"><div class="brand-lockup">${logoSource ? `<img src="${logoSource}" alt="">` : ""}<span>${brandName}${brand.tagline ? `<small>${escapeHtml(brand.tagline)}</small>` : ""}</span></div><span class="cover-mark">00 / ${rtl ? "پروپوزال پروژه" : "PROJECT PROPOSAL"}</span></div><div class="cover-title"><p class="eyebrow">${rtl ? "پیشنهاد همکاری" : "A PROPOSAL FOR YOUR NEXT PROJECT"}</p><h1>${title}</h1>${subtitle ? `<p class="cover-subtitle">${subtitle}</p>` : ""}</div><div class="cover-meta"><div><span>${rtl ? "تهیه‌شده برای" : "PREPARED FOR"}</span><strong>${escapeHtml(brand.clientName || (rtl ? "تیم پروژه" : "Project stakeholders"))}</strong></div><div><span>${rtl ? "تهیه‌شده توسط" : "PREPARED BY"}</span><strong>${brandName}</strong></div><div><span>${rtl ? "وضعیت" : "DOCUMENT"}</span><strong>${rtl ? "نمونه برای بازبینی" : "DESIGN EDITION · REVIEW DRAFT"}</strong></div></div></section>`;
+  const contentsImage = safeArtworkDataUrl(artwork.contents?.dataUrl);
+  const includeContents =
+    typeof templateProfile.includeContents === "boolean"
+      ? templateProfile.includeContents
+      : sections.length > 1;
+  const contents = includeContents
+    ? `<section class="designer-page contents-page${contentsImage ? " reference-contents-page" : ""}"${contentsImage ? ` style="background-image:url('${contentsImage}')"` : ""}><div class="contents-dark"><p class="eyebrow">${rtl ? "راهنمای سند" : "THE PROPOSAL"}</p><h2>${rtl ? "فهرست" : "Table of contents"}<sup>*</sup></h2><div class="contents-orbit" aria-hidden="true"></div><p class="contents-note">${rtl ? "مسیر مطالعه بر اساس ساختار واقعی محتوا" : "A clear route through the document."}</p></div><div class="contents-list"><div class="contents-heading"><span>${pageLogo}${brandName}</span><b>${rtl ? "فهرست" : "CONTENTS"}</b></div><ol>${tocEntries}</ol><div class="contents-foot">${rtl ? "ساختار بر پایهٔ محتوای تأییدشده" : "BASED ON THE APPROVED CONTENT"}</div></div></section>`
+    : "";
+  const dividerImage = safeArtworkDataUrl(artwork.divider?.dataUrl);
+  const dividerSlots = [...(artwork.divider?.textSlots || [])].sort(
+    (a, b) => (Number(b.fontSizePt) || 0) - (Number(a.fontSizePt) || 0),
+  );
   const spreads = groups
     .map((group, groupIndex) => {
       const first = group[0];
@@ -434,7 +597,7 @@ function buildProposalDesignerHtml(project, brand, logo, fonts) {
       const sectionsHtml = group
         .map(
           (section, index) =>
-            `<section class="proposal-section"><div class="section-kicker"><span>${pageNo}.${index + 1}</span><i></i></div><h3>${escapeHtml(section.title)}</h3><div class="section-copy">${renderMarkdownHtml(section.content)}</div></section>`,
+            `<section class="proposal-section level-${section.level}"><div class="section-kicker"><span>${pageNo}.${index + 1}</span><i></i></div><h${Math.min(4, section.level + 1)}>${escapeHtml(section.title)}</h${Math.min(4, section.level + 1)}><div class="section-copy">${renderMarkdownHtml(section.content)}</div></section>`,
         )
         .join("");
       const firstParagraph = first.content
@@ -443,9 +606,35 @@ function buildProposalDesignerHtml(project, brand, logo, fonts) {
       const pullQuote = firstParagraph
         ? `<blockquote>${escapeHtml(firstParagraph.replace(/\*\*/g, "").slice(0, 160))}</blockquote>`
         : "";
-      return `<section class="designer-page spread-page" style="--spread-accent:${groupIndex % 2 ? theme.red : theme.blue}"><div class="spread-art"><div class="spread-circle spread-circle-a"></div><div class="spread-circle spread-circle-b"></div><div class="spread-overline">${brandName} <span>/</span> ${rtl ? "پروپوزال" : "PROJECT PROPOSAL"}</div><div class="spread-number">${pageNo}<sup>*</sup></div><div class="spread-label">${escapeHtml(first.title)}</div><div class="spread-foot">${String(groupIndex + 2).padStart(2, "0")} / ${String(groups.length + 1).padStart(2, "0")}</div></div><div class="spread-content"><div class="running-head"><span>${rtl ? "شرح پروژه" : "PROJECT OVERVIEW"}</span><b>${pageNo}</b></div>${pullQuote}${sectionsHtml}<div class="spread-rule"></div></div></section>`;
+      const bodyImage = safeArtworkDataUrl(artwork.body?.dataUrl);
+      const dividerPage =
+        dividerImage && first.level === 1
+          ? `<section class="designer-page section-divider reference-art-page" style="background-image:url('${dividerImage}')">${artworkTextSlot(dividerSlots[0], first.title, "reference-divider-title", rtl)}</section>`
+          : "";
+      return `${dividerPage}<section class="designer-page spread-page bg-${backgroundTreatment} motif-${decorativeMotifClass}${bodyImage ? " reference-body-page" : ""}" style="--spread-accent:${groupIndex % 2 ? theme.red : theme.blue}${bodyImage ? `;background-image:url('${bodyImage}')` : ""}"><div class="spread-art"><div class="spread-circle spread-circle-a"></div><div class="spread-circle spread-circle-b"></div><div class="spread-overline">${pageLogo}${brandName} <span>/</span> ${rtl ? "پروپوزال" : "PROJECT PROPOSAL"}</div><div class="spread-number">${pageNo}<sup>*</sup></div><div class="spread-label">${escapeHtml(first.title)}</div><div class="spread-foot">${String(groupIndex + 2).padStart(2, "0")} / ${String(groups.length + 1).padStart(2, "0")}</div></div><div class="spread-content"><div class="running-head"><span>${rtl ? "شرح پروژه" : "PROJECT OVERVIEW"}</span><b>${pageNo}</b></div>${pullQuote}${sectionsHtml}<div class="spread-rule"></div></div></section>`;
     })
     .join("");
+  const closingArtwork = artwork.closing;
+  const closingImage = safeArtworkDataUrl(closingArtwork?.dataUrl);
+  const closingSlots = [...(closingArtwork?.textSlots || [])]
+    .filter((slot) => Number(slot.y) >= 30 && Number(slot.y) <= 75)
+    .sort((a, b) => Number(a.y) - Number(b.y));
+  const finalSection = sections.at(-1);
+  const closingHeading =
+    finalSection?.title || (rtl ? "گام بعدی" : "Next steps");
+  const closingCopy = finalSection?.content
+    ?.split(/\\r?\\n/)
+    .find((line) => line.trim() && !/^(?:#{1,6}\\s|[-*]\\s|\\|)/.test(line))
+    ?.replace(/\\*\\*/g, "")
+    .slice(0, 180);
+  const includeClosing =
+    templateProfile.includeClosingPage === true ||
+    (templateProfile.includeClosingPage !== false && Boolean(closingImage));
+  const closing = !includeClosing
+    ? ""
+    : closingImage
+      ? `<section class="designer-page closing-page reference-art-page" style="background-image:url('${closingImage}')">${artworkTextSlot(closingSlots[0], closingHeading, "reference-closing-title", rtl)}${artworkTextSlot(closingSlots[1], closingCopy || brand.tagline || "", "reference-closing-copy", rtl)}</section>`
+      : `<section class="designer-page closing-page generic-closing-page"><p class="eyebrow">${rtl ? "پایان پیشنهاد" : "THE END"}</p><h2>${escapeHtml(closingHeading)}</h2>${closingCopy ? `<p>${escapeHtml(closingCopy)}</p>` : ""}<strong>${pageLogo}${brandName}</strong></section>`;
   const fontFace = (source, range) =>
     /^data:font\/woff2;base64,[A-Za-z0-9+/=]+$/.test(source || "")
       ? `@font-face{font-family:'Vazirmatn Variable';src:url('${source}') format('woff2');font-weight:100 900;font-display:swap;unicode-range:${range}}`
@@ -463,10 +652,18 @@ function buildProposalDesignerHtml(project, brand, logo, fonts) {
     ["sidebar", "two-column", "single-column", "editorial"],
     "editorial",
   );
+  const pageOrientations = referencePageOrientations(project);
+  const orientationCounts = Object.values(pageOrientations).reduce(
+    (counts, value) => ({ ...counts, [value]: (counts[value] || 0) + 1 }),
+    {},
+  );
+  const inferredOrientation = Object.entries(orientationCounts).sort(
+    (a, b) => b[1] - a[1],
+  )[0]?.[0];
   const orientation = option(
     "pageOrientation",
     ["portrait", "landscape", "square"],
-    "landscape",
+    inferredOrientation || "landscape",
   );
   const density = option(
     "density",
@@ -477,6 +674,11 @@ function buildProposalDesignerHtml(project, brand, logo, fonts) {
     "coverStyle",
     ["minimal", "split", "full-bleed", "none"],
     "split",
+  );
+  const artBackground = option(
+    "backgroundTreatment",
+    ["layered", "gradient", "editorial-grid", "minimal"],
+    "layered",
   );
   const headerStyle = option(
     "headerStyle",
@@ -509,36 +711,59 @@ function buildProposalDesignerHtml(project, brand, logo, fonts) {
   );
   const htmlFont =
     tokens.font === "Vazirmatn" ? '"Vazirmatn Variable"' : `"${tokens.font}"`;
-  const css = `@page cover{size:A4 portrait;margin:0}@page contents{size:A4 landscape;margin:0}@page spread{size:A4 landscape;margin:0}:root{--brand-primary:${tokens.primary};--brand-accent:${tokens.accent};--brand-secondary:${tokens.secondary};--brand-surface:${tokens.surface};--brand-font:${htmlFont};--ink:${theme.titleInk};--dark:${theme.dark};--blue:${theme.blue};--pink:${theme.pink};--red:${theme.red};--aqua:${theme.aqua};--paper:${theme.paper};--accent:${tokens.accent};--font:${htmlFont},Arial,sans-serif;--direction:${direction}}*{box-sizing:border-box}html{direction:${direction};font-family:var(--font)}body{margin:0;background:#e8e9ed;color:var(--ink);font-family:var(--font);direction:${direction}}main{display:block}.designer-page{position:relative;margin:24px auto 40px;overflow:hidden;box-shadow:0 20px 60px #20253030;break-after:page;page-break-after:always;-webkit-print-color-adjust:exact;print-color-adjust:exact}.designer-page:last-child{break-after:auto;page-break-after:auto}.cover-page{page:cover;width:210mm;height:297mm;background:var(--blue);color:#fff;padding:15mm;display:flex;flex-direction:column;justify-content:space-between}.cover-shapes{position:absolute;inset:0;overflow:hidden;pointer-events:none}.shape{position:absolute;display:block;border-radius:50%}.shape-red{width:92mm;height:92mm;background:var(--red);left:4%;top:-14%;opacity:.98}.shape-pink{width:112mm;height:112mm;background:var(--pink);right:-9%;top:-19%}.shape-aqua{width:106mm;height:106mm;background:var(--aqua);right:-28%;top:29%}.shape-orbit{width:130mm;height:130mm;border:24mm solid var(--dark);left:11%;bottom:-27%;opacity:.96}.cover-top,.cover-title,.cover-meta{position:relative;z-index:1}.cover-top{display:flex;justify-content:space-between;align-items:center;font-size:10pt;letter-spacing:.1em}.brand-lockup{display:flex;align-items:center;gap:10px;font-weight:800}.brand-lockup img{max-width:30mm;max-height:16mm;object-fit:contain}.brand-lockup small{display:block;font-size:7pt;font-weight:500;opacity:.8;letter-spacing:0}.cover-mark{font-size:8pt;opacity:.9}.cover-title{align-self:stretch;max-width:88%;background:var(--dark);margin-inline-start:-15mm;padding:13mm 12mm 16mm;position:relative}.cover-title:after{content:"";position:absolute;right:-22mm;top:0;width:22mm;height:100%;background:var(--blue);clip-path:polygon(0 0,100% 0,100% 100%,0 100%)}.eyebrow{font-size:8pt;letter-spacing:.17em;font-weight:800;text-transform:uppercase;margin:0 0 6mm;opacity:.9}.cover-title h1{font-size:38pt;line-height:1.03;max-width:95%;margin:0;overflow-wrap:anywhere}.cover-subtitle{font-size:15pt;line-height:1.45;margin:7mm 0 0;color:var(--aqua)}.cover-meta{display:grid;grid-template-columns:1fr 1fr;gap:10mm 6mm;border-top:1px solid #ffffff80;padding-top:7mm}.cover-meta div{display:grid;gap:2mm}.cover-meta span{font-size:7pt;letter-spacing:.13em;opacity:.8}.cover-meta strong{font-size:10pt}.contents-page{page:contents;width:297mm;height:210mm;background:#fff;display:grid;grid-template-columns:1fr 1fr;direction:ltr}.contents-dark{position:relative;background:var(--dark);color:#fff;padding:15mm 16mm;overflow:hidden}.contents-dark h2{max-width:92%;font-size:38pt;line-height:1.02;margin:0;position:relative;z-index:1}.contents-dark sup{color:var(--blue);font-size:.6em}.contents-note{position:absolute;z-index:1;left:16mm;bottom:16mm;max-width:65%;font-size:10pt;line-height:1.6;color:#fff}.contents-orbit{position:absolute;width:94mm;height:94mm;border:18mm solid var(--blue);border-radius:50%;right:-35mm;bottom:-30mm;opacity:.8}.contents-list{padding:14mm 16mm;display:flex;flex-direction:column}.contents-heading{display:flex;justify-content:space-between;align-items:center;color:var(--dark);font-weight:800;text-transform:uppercase;letter-spacing:.06em;font-size:11pt}.contents-heading b{font-size:8pt;color:var(--blue)}.contents-list ol{list-style:none;padding:0;margin:auto 0;display:grid;gap:0}.contents-list li{display:grid;grid-template-columns:16mm 1fr 12mm;align-items:center;border-bottom:1px solid var(--dark);padding:4mm 0;font-size:12pt;font-weight:700}.toc-number{color:var(--blue);font-size:9pt}.contents-list li b{text-align:end;color:var(--dark);font-size:9pt}.contents-foot{font-size:7pt;letter-spacing:.12em;color:#697078}.spread-page{page:spread;width:297mm;height:210mm;background:#fff;display:grid;grid-template-columns:1fr 1fr;direction:ltr}.spread-art{position:relative;background:var(--dark);color:#fff;overflow:hidden;padding:14mm;display:flex;flex-direction:column;justify-content:space-between}.spread-art:before{content:"";position:absolute;inset:0 auto 0 50%;width:50%;background:var(--spread-accent);opacity:.96}.spread-circle{position:absolute;border-radius:50%;pointer-events:none}.spread-circle-a{width:105mm;height:105mm;right:-45mm;top:-30mm;background:var(--pink)}.spread-circle-b{width:86mm;height:86mm;left:-35mm;bottom:-37mm;border:17mm solid var(--aqua);opacity:.8}.spread-overline,.spread-number,.spread-label,.spread-foot{z-index:1;position:relative}.spread-overline{font-size:8pt;letter-spacing:.1em;font-weight:800;max-width:75%}.spread-overline span{color:var(--pink)}.spread-number{font-size:100pt;line-height:.8;font-weight:900;letter-spacing:-.08em;margin:auto 0;color:#fff}.spread-number sup{font-size:30pt;color:var(--pink);vertical-align:top}.spread-label{max-width:90%;font-size:26pt;line-height:1.05;font-weight:800}.spread-foot{font-size:8pt;letter-spacing:.12em}.spread-content{padding:12mm 15mm;overflow:hidden;display:flex;flex-direction:column;gap:3mm}.running-head{display:flex;justify-content:space-between;color:#404850;font-size:7pt;letter-spacing:.12em;font-weight:800;border-bottom:1px solid #d7d9dc;padding-bottom:3mm}.running-head b{color:var(--spread-accent)}.spread-content blockquote{font-size:19pt;line-height:1.23;font-weight:800;color:var(--dark);margin:4mm 0 2mm;padding-inline-start:8mm;border-inline-start:3mm solid var(--spread-accent)}.proposal-section{margin:2mm 0 4mm}.section-kicker{display:flex;align-items:center;gap:3mm;color:var(--spread-accent);font-size:8pt;font-weight:900;letter-spacing:.08em}.section-kicker i{height:1px;flex:1;background:#d7d9dc}.proposal-section h3{font-size:15pt;margin:1mm 0 2mm;color:var(--dark);line-height:1.2}.section-copy{font-size:8.5pt;line-height:1.55;color:#3f454a}.section-copy p{margin:0 0 2.2mm}.section-copy ul{margin:1mm 0 2mm;padding-inline-start:5mm}.section-copy li{padding-inline-start:1mm;margin:.5mm 0}.section-copy li::marker{color:var(--spread-accent)}.section-copy table{width:100%;border-collapse:collapse;font-size:8pt;margin:2mm 0}.section-copy th,.section-copy td{padding:1.7mm 2mm;border-bottom:1px solid #d8dade;text-align:start}.section-copy th{background:var(--aqua);color:var(--dark)}.spread-rule{height:2mm;width:18mm;background:var(--spread-accent);margin-top:auto}@media screen{.cover-page{max-width:794px;max-height:1123px}.contents-page,.spread-page{max-width:1123px;max-height:794px}}@media print{body{background:#fff}.designer-page{margin:0;box-shadow:none;width:auto;height:auto;break-after:page;page-break-after:always}.designer-page:last-child{break-after:auto;page-break-after:auto}.cover-page{width:210mm;height:297mm}.contents-page,.spread-page{width:297mm;height:210mm}.section-copy{font-size:9pt}}`;
-  const panelPlacement =
-    composition === "single-column"
-      ? ".spread-art,.spread-content{grid-column:1}"
-      : sidebarSide === "left"
-        ? ".spread-art{grid-column:1}.spread-content{grid-column:2}"
-        : ".spread-art{grid-column:2}.spread-content{grid-column:1}";
-  const pageDimensions =
-    orientation === "square"
+  const dimensionsFor = (pageOrientation) =>
+    pageOrientation === "square"
       ? {
           width: "210mm",
           height: "210mm",
           maxWidth: "794px",
           maxHeight: "794px",
+          pageSize: "210mm 210mm",
         }
-      : orientation === "portrait"
+      : pageOrientation === "portrait"
         ? {
             width: "210mm",
             height: "297mm",
             maxWidth: "794px",
             maxHeight: "1123px",
+            pageSize: "A4 portrait",
           }
         : {
             width: "297mm",
             height: "210mm",
             maxWidth: "1123px",
             maxHeight: "794px",
+            pageSize: "A4 landscape",
           };
-  const pageSize =
-    orientation === "square" ? "210mm 210mm" : `A4 ${orientation}`;
+  const referenceOrientations = referencePageOrientations(project);
+  const referencePageMap = templateProfile.referencePages || {};
+  const orientationForReferencePage = (pageNumber, fallback) =>
+    referenceOrientations[Number(pageNumber)] || fallback;
+  const coverDimensions = dimensionsFor(
+    orientationForReferencePage(referencePageMap.coverPage || 1, orientation),
+  );
+  const contentsDimensions = dimensionsFor(
+    orientationForReferencePage(
+      referencePageMap.contentsPage || 2,
+      orientation,
+    ),
+  );
+  const spreadDimensions = dimensionsFor(
+    orientationForReferencePage(referencePageMap.bodyPage || 3, orientation),
+  );
+  const closingDimensions = dimensionsFor(
+    orientationForReferencePage(
+      referencePageMap.closingPage || Object.keys(referenceOrientations).length,
+      orientationForReferencePage(referencePageMap.bodyPage || 3, orientation),
+    ),
+  );
+  const css = `@page cover{size:${coverDimensions.pageSize};margin:0}@page contents{size:${contentsDimensions.pageSize};margin:0}@page spread{size:${spreadDimensions.pageSize};margin:0}@page closing{size:${closingDimensions.pageSize};margin:0}:root{--brand-primary:${tokens.primary};--brand-accent:${tokens.accent};--brand-secondary:${tokens.secondary};--brand-surface:${tokens.surface};--brand-font:${htmlFont};--ink:${theme.titleInk};--dark:${theme.dark};--blue:${theme.blue};--pink:${theme.pink};--red:${theme.red};--aqua:${theme.aqua};--paper:${theme.paper};--accent:${tokens.accent};--font:${htmlFont},Arial,sans-serif;--direction:${direction}}*{box-sizing:border-box}html{direction:${direction};font-family:var(--font)}body{margin:0;background:#e8e9ed;color:var(--ink);font-family:var(--font);direction:${direction}}main{display:block}.designer-page{position:relative;margin:24px auto 40px;overflow:hidden;box-shadow:0 20px 60px #20253030;break-after:page;page-break-after:always;-webkit-print-color-adjust:exact;print-color-adjust:exact}.designer-page:last-child{break-after:auto;page-break-after:auto}.cover-page{page:cover;width:210mm;height:297mm;background:var(--blue);color:#fff;padding:15mm;display:flex;flex-direction:column;justify-content:space-between}.cover-shapes{position:absolute;inset:0;overflow:hidden;pointer-events:none}.shape{position:absolute;display:block;border-radius:50%}.shape-red{width:92mm;height:92mm;background:var(--red);left:4%;top:-14%;opacity:.98}.shape-pink{width:112mm;height:112mm;background:var(--pink);right:-9%;top:-19%}.shape-aqua{width:106mm;height:106mm;background:var(--aqua);right:-28%;top:29%}.shape-orbit{width:130mm;height:130mm;border:24mm solid var(--dark);left:11%;bottom:-27%;opacity:.96}.cover-top,.cover-title,.cover-meta{position:relative;z-index:1}.cover-top{display:flex;justify-content:space-between;align-items:center;font-size:10pt;letter-spacing:.1em}.brand-lockup{display:flex;align-items:center;gap:10px;font-weight:800}.brand-lockup img{max-width:30mm;max-height:16mm;object-fit:contain}.brand-lockup small{display:block;font-size:7pt;font-weight:500;opacity:.8;letter-spacing:0}.cover-mark{font-size:8pt;opacity:.9}.cover-title{align-self:stretch;max-width:88%;background:var(--dark);margin-inline-start:-15mm;padding:13mm 12mm 16mm;position:relative}.cover-title:after{content:"";position:absolute;right:-22mm;top:0;width:22mm;height:100%;background:var(--blue);clip-path:polygon(0 0,100% 0,100% 100%,0 100%)}.eyebrow{font-size:8pt;letter-spacing:.17em;font-weight:800;text-transform:uppercase;margin:0 0 6mm;opacity:.9}.cover-title h1{font-size:38pt;line-height:1.03;max-width:95%;margin:0;overflow-wrap:anywhere}.cover-subtitle{font-size:15pt;line-height:1.45;margin:7mm 0 0;color:var(--aqua)}.cover-meta{display:grid;grid-template-columns:1fr 1fr;gap:10mm 6mm;border-top:1px solid #ffffff80;padding-top:7mm}.cover-meta div{display:grid;gap:2mm}.cover-meta span{font-size:7pt;letter-spacing:.13em;opacity:.8}.cover-meta strong{font-size:10pt}.contents-page{page:contents;width:297mm;height:210mm;background:#fff;display:grid;grid-template-columns:1fr 1fr;direction:ltr}.contents-dark{position:relative;background:var(--dark);color:#fff;padding:15mm 16mm;overflow:hidden}.contents-dark h2{max-width:92%;font-size:38pt;line-height:1.02;margin:0;position:relative;z-index:1}.contents-dark sup{color:var(--blue);font-size:.6em}.contents-note{position:absolute;z-index:1;left:16mm;bottom:16mm;max-width:65%;font-size:10pt;line-height:1.6;color:#fff}.contents-orbit{position:absolute;width:94mm;height:94mm;border:18mm solid var(--blue);border-radius:50%;right:-35mm;bottom:-30mm;opacity:.8}.contents-list{padding:14mm 16mm;display:flex;flex-direction:column}.contents-heading{display:flex;justify-content:space-between;align-items:center;color:var(--dark);font-weight:800;text-transform:uppercase;letter-spacing:.06em;font-size:11pt}.contents-heading b{font-size:8pt;color:var(--blue)}.contents-list ol{list-style:none;padding:0;margin:auto 0;display:grid;gap:0}.contents-list li{display:grid;grid-template-columns:16mm 1fr 12mm;align-items:center;border-bottom:1px solid var(--dark);padding:4mm 0;font-size:12pt;font-weight:700}.toc-number{color:var(--blue);font-size:9pt}.contents-list li b{text-align:end;color:var(--dark);font-size:9pt}.contents-foot{font-size:7pt;letter-spacing:.12em;color:#697078}.spread-page{page:spread;width:297mm;height:auto;min-height:210mm;overflow:visible;background:#fff;display:grid;grid-template-columns:1fr 1fr;direction:ltr}.spread-art{position:relative;background:var(--dark);color:#fff;overflow:hidden;padding:14mm;display:flex;flex-direction:column;justify-content:space-between}.spread-art:before{content:"";position:absolute;inset:0 auto 0 50%;width:50%;background:var(--spread-accent);opacity:.96}.spread-circle{position:absolute;border-radius:50%;pointer-events:none}.spread-circle-a{width:105mm;height:105mm;right:-45mm;top:-30mm;background:var(--pink)}.spread-circle-b{width:86mm;height:86mm;left:-35mm;bottom:-37mm;border:17mm solid var(--aqua);opacity:.8}.spread-overline,.spread-number,.spread-label,.spread-foot{z-index:1;position:relative}.spread-overline{font-size:8pt;letter-spacing:.1em;font-weight:800;max-width:75%}.spread-overline span{color:var(--pink)}.spread-number{font-size:100pt;line-height:.8;font-weight:900;letter-spacing:-.08em;margin:auto 0;color:#fff}.spread-number sup{font-size:30pt;color:var(--pink);vertical-align:top}.spread-label{max-width:90%;font-size:26pt;line-height:1.05;font-weight:800}.spread-foot{font-size:8pt;letter-spacing:.12em}.spread-content{padding:12mm 15mm;overflow:visible;display:flex;flex-direction:column;gap:3mm}.running-head{display:flex;justify-content:space-between;color:#404850;font-size:7pt;letter-spacing:.12em;font-weight:800;border-bottom:1px solid #d7d9dc;padding-bottom:3mm}.running-head b{color:var(--spread-accent)}.spread-content blockquote{font-size:19pt;line-height:1.23;font-weight:800;color:var(--dark);margin:4mm 0 2mm;padding-inline-start:8mm;border-inline-start:3mm solid var(--spread-accent)}.proposal-section{margin:2mm 0 4mm}.section-kicker{display:flex;align-items:center;gap:3mm;color:var(--spread-accent);font-size:8pt;font-weight:900;letter-spacing:.08em}.section-kicker i{height:1px;flex:1;background:#d7d9dc}.proposal-section h2,.proposal-section h3,.proposal-section h4{margin:1mm 0 2mm;color:var(--dark);line-height:1.2}.proposal-section h2{font-size:20pt}.proposal-section h3{font-size:15pt}.proposal-section h4{font-size:12pt}.section-copy{font-size:8.5pt;line-height:1.55;color:#3f454a}.section-copy p{margin:0 0 2.2mm}.section-copy ul,.section-copy ol{margin:1mm 0 2mm;padding-inline-start:5mm}.section-copy ol{list-style-type:decimal}.section-copy blockquote{margin:2mm 0;padding-inline-start:4mm;border-inline-start:1mm solid var(--spread-accent);font-weight:700;color:var(--dark)}.section-copy code{font-family:monospace;background:var(--brand-surface);padding:.2em .4em}.section-copy li{padding-inline-start:1mm;margin:.5mm 0}.section-copy li::marker{color:var(--spread-accent)}.section-copy table{width:100%;border-collapse:collapse;font-size:8pt;margin:2mm 0}.section-copy th,.section-copy td{padding:1.7mm 2mm;border-bottom:1px solid #d8dade;text-align:start}.section-copy th{background:var(--aqua);color:var(--dark)}.spread-rule{height:2mm;width:18mm;background:var(--spread-accent);margin-top:auto}@media screen{.cover-page{max-width:794px;max-height:1123px}.contents-page{max-width:1123px;max-height:794px}.spread-page{max-width:1123px}}@media print{body{background:#fff}.designer-page{margin:0;box-shadow:none;width:auto;height:auto;break-after:page;page-break-after:always}.designer-page:last-child{break-after:auto;page-break-after:auto}.cover-page{width:210mm;height:297mm}.contents-page{width:297mm;height:210mm}.spread-page{width:297mm;height:auto;min-height:210mm;overflow:visible}.spread-content{overflow:visible}.section-copy{font-size:9pt}}`;
+  const panelPlacement =
+    composition === "single-column"
+      ? ".spread-art,.spread-content{grid-column:1}"
+      : sidebarSide === "left"
+        ? ".spread-art{grid-column:1}.spread-content{grid-column:2}"
+        : ".spread-art{grid-column:2}.spread-content{grid-column:1}";
   const columns =
     composition === "sidebar"
       ? sidebarSide === "left"
@@ -549,23 +774,66 @@ function buildProposalDesignerHtml(project, brand, logo, fonts) {
         : "1fr 1fr";
   const densityLineHeight =
     density === "airy" ? "1.75" : density === "compact" ? "1.35" : "1.55";
+  const creativeBackgroundCss = {
+    layered:
+      ".cover-page.cover-bg-layered{background-image:radial-gradient(ellipse at 84% 12%,color-mix(in srgb,var(--pink) 75%,transparent) 0 18%,transparent 42%),radial-gradient(ellipse at 8% 92%,color-mix(in srgb,var(--aqua) 35%,transparent) 0 22%,transparent 48%),linear-gradient(132deg,var(--blue),var(--dark) 78%)}",
+    gradient:
+      ".cover-page.cover-bg-gradient{background-image:linear-gradient(132deg,var(--blue) 0%,var(--dark) 68%,var(--red) 145%)}",
+    "editorial-grid":
+      ".cover-page.cover-bg-editorial-grid{background-image:linear-gradient(115deg,var(--dark) 0 62%,var(--blue) 62% 100%),repeating-linear-gradient(0deg,transparent 0 17mm,#ffffff14 17mm 17.3mm)}",
+    minimal:
+      ".cover-page.cover-bg-minimal{background-image:linear-gradient(145deg,var(--blue),var(--dark));}",
+  }[artBackground];
+  const creativeMotifCss = {
+    none: ".cover-motif-none .cover-shapes{display:none}",
+    geometric:
+      '.cover-motif-geometric .cover-shapes:before{content:"";position:absolute;inset:0 0 0 45%;background:repeating-linear-gradient(135deg,transparent 0 17px,#ffffff13 18px 19px);clip-path:polygon(18% 0,100% 0,100% 100%,0 100%)}.cover-motif-geometric .shape-orbit{transform:rotate(-18deg)}',
+    editorial:
+      '.cover-motif-editorial .cover-shapes:before{content:"";position:absolute;inset:8% 7%;border:1px solid #ffffff70;border-inline-start:0;border-bottom:0}.cover-motif-editorial .shape-orbit{border-radius:0;width:84mm;height:84mm;border-width:1px 0 0 1px}',
+    organic:
+      '.cover-motif-organic .cover-shapes:before{content:"";position:absolute;width:68%;height:35%;right:-8%;top:24%;background:radial-gradient(ellipse,var(--pink),transparent 70%);filter:blur(2px)}.cover-motif-organic .shape-orbit{transform:rotate(24deg)}',
+  }[decorativeMotif];
+  const innerPageBackgroundCss = {
+    layered:
+      ".spread-page.bg-layered:not(.reference-body-page) .spread-content{background-image:radial-gradient(ellipse at 92% 0%,var(--brand-surface) 0,transparent 42%),linear-gradient(145deg,#fff,var(--paper))}",
+    gradient:
+      ".spread-page.bg-gradient:not(.reference-body-page) .spread-content{background-image:linear-gradient(145deg,#fff,var(--brand-surface))}",
+    "editorial-grid":
+      ".spread-page.bg-editorial-grid:not(.reference-body-page) .spread-content{background-image:linear-gradient(90deg,transparent 0 94%,var(--brand-surface) 94% 100%),repeating-linear-gradient(0deg,transparent 0 24mm,#2739750a 24mm 24.2mm)}",
+    minimal: "",
+  }[artBackground];
+  const innerPageMotifCss = {
+    none: "",
+    geometric:
+      '.spread-page.motif-geometric .spread-art:after{content:"";position:absolute;inset:12% 8% 12% 54%;border:1px solid #ffffff66;clip-path:polygon(18% 0,100% 0,82% 100%,0 100%)}',
+    editorial:
+      '.spread-page.motif-editorial .spread-art:after{content:"";position:absolute;inset:8% 10%;border-top:1px solid #ffffff70;border-bottom:1px solid #ffffff70;opacity:.85}',
+    organic:
+      '.spread-page.motif-organic .spread-art:after{content:"";position:absolute;width:72%;height:44%;right:-22%;top:28%;border:1px solid #ffffff55;border-radius:48% 52% 62% 38% / 55% 35% 65% 45%;transform:rotate(-18deg)}',
+  }[decorativeMotif];
   const profileCss = [
-    `@page cover{size:${pageSize};margin:0}@page contents{size:${pageSize};margin:0}@page spread{size:${pageSize};margin:0}`,
+    `@page cover{size:${coverDimensions.pageSize};margin:0}@page contents{size:${contentsDimensions.pageSize};margin:0}@page spread{size:${spreadDimensions.pageSize};margin:0}@page closing{size:${closingDimensions.pageSize};margin:0}.closing-page{page:closing}.section-divider{page:spread}`,
     `:root{--profile-sidebar-ratio:${sidebarRatio};--profile-whitespace:${whitespaceScale}}`,
-    `.cover-page{width:${pageDimensions.width};height:${pageDimensions.height};${coverStyle === "minimal" ? "background:var(--paper);color:var(--dark);" : ""}${coverStyle === "full-bleed" ? "padding:0;" : ""}${coverStyle === "none" ? "display:none;" : ""}}`,
+    creativeBackgroundCss,
+    creativeMotifCss,
+    innerPageBackgroundCss,
+    innerPageMotifCss,
+    ".reference-brand-logo{position:absolute;z-index:5;max-height:14%;object-fit:contain}.page-brand-logo{max-width:14mm;max-height:8mm;object-fit:contain;vertical-align:middle;margin-inline-end:2mm}.spread-overline{display:flex;align-items:center;gap:2mm}.generic-closing-page strong{display:flex;align-items:center;gap:3mm}.generic-closing-page .page-brand-logo{max-width:28mm;max-height:14mm}",
+    `.cover-page{width:${coverDimensions.width};height:${coverDimensions.height};${coverStyle === "minimal" ? "background:var(--paper);color:var(--dark);" : ""}${coverStyle === "full-bleed" ? "padding:0;" : ""}${coverStyle === "none" ? "display:none;" : ""}}.closing-page{width:${closingDimensions.width};height:${closingDimensions.height}}.section-divider{width:${spreadDimensions.width};height:${spreadDimensions.height}}.reference-art-page{background-size:100% 100%;background-repeat:no-repeat;padding:0}.reference-art-page>div{position:absolute;z-index:2;line-height:1.35;overflow-wrap:anywhere}.generic-closing-page{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:var(--brand-primary);color:#fff;padding:14mm}.generic-closing-page h2{font-size:30pt;max-width:80%;margin:0 0 8mm}.generic-closing-page p:not(.eyebrow){max-width:75%;font-size:13pt;line-height:1.7}.generic-closing-page strong{position:absolute;bottom:12mm;font-size:11pt}`,
     `.cover-title{text-align:${titleAlignment === "start" ? "start" : titleAlignment === "end" ? "end" : "center"}}.cover-title h1{max-width:100%}`,
-    `.contents-page,.spread-page{width:${pageDimensions.width};height:${pageDimensions.height}}.spread-page{grid-template-columns:${columns}}`,
+    `.contents-page{width:${contentsDimensions.width};height:${contentsDimensions.height}}.spread-page{width:${spreadDimensions.width};height:auto;min-height:${spreadDimensions.height};overflow:visible;grid-template-columns:${columns}}`,
     panelPlacement,
     `.spread-content{padding:calc(12mm * var(--profile-whitespace)) calc(15mm * var(--profile-whitespace));gap:calc(3mm * var(--profile-whitespace))}.proposal-section{margin:calc(2mm * var(--profile-whitespace)) 0 calc(4mm * var(--profile-whitespace))}`,
-    `.spread-page .spread-art{${composition === "single-column" ? "min-height:32mm" : ""}}`,
+    `.spread-page .spread-art{${composition === "single-column" ? "min-height:32mm" : ""}}.reference-body-page{background-size:100% 100%;background-repeat:no-repeat}.reference-body-page .spread-art{display:none}.reference-body-page .spread-content{grid-column:1/-1;background:#ffffffde;margin:14mm 12mm;padding:10mm 12mm;border-radius:2mm}.reference-contents-page{background-size:100% 100%;background-repeat:no-repeat}.reference-contents-page .contents-dark{background:#262a32d9}.reference-contents-page .contents-list{background:#ffffffdf}`,
     `.running-head{${headerStyle === "plain" ? "border:0" : headerStyle === "band" ? "background:var(--brand-surface);padding:3mm" : ""}${headerStyle === "running" ? "position:sticky;top:0;" : ""}}`,
-    `.proposal-section h3{${sectionTreatment === "panel" ? "background:var(--brand-surface);padding:2mm 3mm" : sectionTreatment === "rule" ? "border-bottom:1px solid var(--spread-accent);padding-bottom:2mm" : ""}}`,
+    `.proposal-section h2,.proposal-section h3,.proposal-section h4{${sectionTreatment === "panel" ? "background:var(--brand-surface);padding:2mm 3mm" : sectionTreatment === "rule" ? "border-bottom:1px solid var(--spread-accent);padding-bottom:2mm" : ""}}`,
     `.section-kicker{${sectionTreatment === "plain" ? "display:none" : ""}}`,
     `.cover-shapes{${decorativeMotif === "none" ? "display:none" : ""}}.shape{${decorativeMotif === "organic" ? "border-radius:42% 58% 61% 39% / 53% 37% 63% 47%" : decorativeMotif === "editorial" ? "border-radius:0" : ""}}`,
     `.density-${density} .section-copy{line-height:${densityLineHeight}}`,
-    `@media screen{.cover-page,.contents-page,.spread-page{max-width:${pageDimensions.maxWidth};max-height:${pageDimensions.maxHeight}}}`,
+    `@media screen{.cover-page{max-width:${coverDimensions.maxWidth};max-height:${coverDimensions.maxHeight}}.contents-page{max-width:${contentsDimensions.maxWidth};max-height:${contentsDimensions.maxHeight}}.closing-page{max-width:${closingDimensions.maxWidth};max-height:${closingDimensions.maxHeight}}.section-divider,.spread-page{max-width:${spreadDimensions.maxWidth};max-height:${spreadDimensions.maxHeight}}`,
   ].join("");
-  return `<!doctype html><html lang="${language}" dir="${direction}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>${allFonts}${css}${profileCss}</style></head><body class="profile-${composition} density-${density}"><main>${cover}${contents}${spreads}</main></body></html>`;
+  const includeCover = coverStyle !== "none";
+  return `<!doctype html><html lang="${language}" dir="${direction}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>${allFonts}${css}${profileCss}</style></head><body class="profile-${composition} density-${density}"><main>${includeCover ? cover : ""}${contents}${spreads}${closing}</main></body></html>`;
 }
 
 export function buildBrandedHtml(project, brand = {}, logo = "", fonts = {}) {

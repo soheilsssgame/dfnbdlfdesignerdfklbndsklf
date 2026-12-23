@@ -14,6 +14,11 @@ import {
   TableLayoutType,
   HeightRule,
   PageOrientation,
+  HorizontalPositionAlign,
+  HorizontalPositionRelativeFrom,
+  VerticalPositionAlign,
+  VerticalPositionRelativeFrom,
+  TextWrappingType,
 } from "docx";
 
 const RESUME_SECTIONS =
@@ -80,6 +85,33 @@ function parseResumeContent(content) {
   if (!data.name) data.name = "[نام و نام‌خانوادگی]";
   if (!data.role) data.role = "[عنوان تخصصی]";
   return data;
+}
+
+function markdownTextRuns(
+  input,
+  { font, size, color, bold = false, italics = false, rightToLeft = true } = {},
+) {
+  const tokens = String(input || "")
+    .split(/(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`)/g)
+    .filter(Boolean);
+  return tokens.map((token) => {
+    const isBold = token.startsWith("**") && token.endsWith("**");
+    const isItalic = !isBold && token.startsWith("*") && token.endsWith("*");
+    const isCode = token.startsWith("`") && token.endsWith("`");
+    const display =
+      isBold || isItalic || isCode
+        ? token.slice(isBold ? 2 : 1, -(isBold ? 2 : 1))
+        : token;
+    return new TextRun({
+      text: display,
+      rightToLeft,
+      font: isCode ? "Consolas" : font,
+      size,
+      bold: bold || isBold,
+      italics: italics || isItalic,
+      color,
+    });
+  });
 }
 
 function makeResumeParagraph(
@@ -551,6 +583,84 @@ export async function createWordDocument(
         }),
       ],
     });
+  const templateArtwork = brand.templateArtwork || {};
+  const artworkImageParagraph = (artwork, pageBreakBefore = false) => {
+    const dataUrl = artwork?.composedDataUrl || artwork?.dataUrl || "";
+    const encoded = dataUrl.match(
+      /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/,
+    )?.[1];
+    if (!encoded) return null;
+    const bytes = Uint8Array.from(atob(encoded), (character) =>
+      character.charCodeAt(0),
+    );
+    return new Paragraph({
+      alignment: AlignmentType.CENTER,
+      pageBreakBefore,
+      spacing: { before: 0, after: 0 },
+      children: [
+        new ImageRun({
+          data: bytes,
+          transformation: {
+            width: Math.round(pageWidth / 15),
+            height: Math.round(pageHeight / 15),
+          },
+          floating: {
+            allowOverlap: true,
+            behindDocument: true,
+            horizontalPosition: {
+              relative: HorizontalPositionRelativeFrom.PAGE,
+              align: HorizontalPositionAlign.LEFT,
+            },
+            verticalPosition: {
+              relative: VerticalPositionRelativeFrom.PAGE,
+              align: VerticalPositionAlign.TOP,
+            },
+            wrap: { type: TextWrappingType.NONE },
+          },
+          altText: {
+            title: "Artwork from the selected reference template",
+            description: "Background design of a selected reference page",
+          },
+        }),
+      ],
+    });
+  };
+  const makeLogoRun = async (maxWidth = 130, maxHeight = 55) => {
+    const match = String(logo || "").match(
+      /^data:image\/(png|jpeg);base64,([A-Za-z0-9+/=]+)$/,
+    );
+    if (!match) return null;
+    const imageType = match[1] === "jpeg" ? "jpg" : "png";
+    const bytes = Uint8Array.from(atob(match[2]), (character) =>
+      character.charCodeAt(0),
+    );
+    const dimensions = await new Promise((resolve) => {
+      if (typeof globalThis.Image !== "function") {
+        resolve({ width: maxWidth, height: maxHeight });
+        return;
+      }
+      const image = new globalThis.Image();
+      image.onload = () => {
+        const scale = Math.min(
+          maxWidth / image.naturalWidth,
+          maxHeight / image.naturalHeight,
+          1,
+        );
+        resolve({
+          width: Math.max(1, Math.round(image.naturalWidth * scale)),
+          height: Math.max(1, Math.round(image.naturalHeight * scale)),
+        });
+      };
+      image.onerror = () => resolve({ width: maxWidth, height: maxHeight });
+      image.src = logo;
+    });
+    return new ImageRun({
+      data: bytes,
+      transformation: dimensions,
+      type: imageType,
+      altText: { title: "لوگوی برند", description: logoName || "لوگو" },
+    });
+  };
   const coverCell = (fill, width, paragraphs, options = {}) =>
     new TableCell({
       width: { size: width, type: WidthType.DXA },
@@ -562,173 +672,163 @@ export async function createWordDocument(
       children: paragraphs,
     });
   if (hasDesignerCover) {
-    const title = project.docTitle || project.title || "Project Proposal";
-    const coverRows = [
-      new TableRow({
-        height: { value: 4200, rule: HeightRule.ATLEAST },
+    const referenceCover = artworkImageParagraph(templateArtwork.cover);
+    if (referenceCover) {
+      children.push(referenceCover);
+      children.push(
+        new Paragraph({
+          pageBreakBefore: true,
+          spacing: { before: 0, after: 0 },
+          children: [new TextRun({ text: "" })],
+        }),
+      );
+      contentPageStarted = true;
+    } else {
+      const title = project.docTitle || project.title || "Project Proposal";
+      const coverLogoRun = logo ? await makeLogoRun() : null;
+      const coverIdentity = new Paragraph({
+        alignment: rtlCover ? AlignmentType.RIGHT : AlignmentType.LEFT,
+        bidirectional: rtlCover,
+        spacing: { after: 550 },
         children: [
-          coverCell(coverDark, 5800, [
-            coverParagraph(brand.name || "PROJECT STUDIO", {
-              size: 22,
-              bold: true,
-              color: "FFFFFF",
-              after: 550,
-            }),
-            coverParagraph(rtlCover ? "پروپوزال پروژه" : "PROJECT PROPOSAL", {
-              size: 14,
-              bold: true,
-              color: coverPink.replace("#", ""),
-              after: 500,
-            }),
-            coverParagraph(title, {
-              size: 44,
-              bold: true,
-              color: "FFFFFF",
-              after: 280,
-            }),
-            coverParagraph(project.subtitle || brand.tagline || "", {
-              size: 22,
-              color: coverPaper,
-              after: 0,
-            }),
-          ]),
-          coverCell(coverBlue, 3800, [
-            coverParagraph(rtlCover ? "شماره" : "EDITION", {
-              size: 14,
-              bold: true,
-              color: coverPaper,
-              after: 140,
-            }),
-            coverParagraph("00", {
-              size: 84,
-              bold: true,
-              color: "FFFFFF",
-              after: 260,
-            }),
-            coverParagraph("●", {
-              size: 56,
-              bold: true,
-              color: coverPink.replace("#", ""),
-              after: 0,
-            }),
-          ]),
-        ],
-      }),
-      new TableRow({
-        height: { value: 2100, rule: HeightRule.ATLEAST },
-        children: [
-          coverCell(coverBlue, 5800, [
-            coverParagraph(rtlCover ? "تهیه‌شده برای" : "PREPARED FOR", {
-              size: 13,
-              bold: true,
-              color: "FFFFFF",
-              after: 180,
-            }),
-            coverParagraph(
-              brand.clientName ||
-                (rtlCover ? "تیم پروژه" : "Project stakeholders"),
-              {
-                size: 24,
-                bold: true,
-                color: "FFFFFF",
-                after: 0,
-              },
-            ),
-          ]),
-          coverCell(coverPink, 3800, [
-            coverParagraph(rtlCover ? "تهیه‌شده توسط" : "PREPARED BY", {
-              size: 13,
-              bold: true,
-              color: coverDark.replace("#", ""),
-              after: 180,
-            }),
-            coverParagraph(brand.name || "Project Studio", {
-              size: 24,
-              bold: true,
-              color: coverDark.replace("#", ""),
-              after: 0,
-            }),
-          ]),
-        ],
-      }),
-      new TableRow({
-        height: { value: 1050, rule: HeightRule.ATLEAST },
-        children: [
-          coverCell(
-            coverDark,
-            9600,
-            [
-              coverParagraph(
-                rtlCover
-                  ? "نسخهٔ طراحی‌شده · پیش‌نویس برای بازبینی"
-                  : "DESIGNED EDITION  /  REVIEW DRAFT  /  CONTENT REMAINS EDITABLE",
-                { size: 12, bold: true, color: "FFFFFF", after: 0 },
-              ),
-            ],
-            { columnSpan: 2 },
-          ),
-        ],
-      }),
-    ];
-    children.push(
-      new Table({
-        width: { size: 100, type: WidthType.PERCENTAGE },
-        columnWidths: [5800, 3800],
-        layout: TableLayoutType.FIXED,
-        visuallyRightToLeft: rtlCover,
-        borders: NO_TABLE_BORDERS,
-        rows: coverRows,
-      }),
-    );
-    children.push(new Paragraph({ text: "", spacing: { after: 360 } }));
-  }
-  if (logo) {
-    const [meta, b64] = logo.split(",");
-    const mime = meta.match(/data:(.*?);/)?.[1] || "image/png";
-    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-    const imageType = mime.includes("jpeg")
-      ? "jpg"
-      : mime.includes("svg")
-        ? "svg"
-        : mime.includes("gif")
-          ? "gif"
-          : mime.includes("bmp")
-            ? "bmp"
-            : "png";
-    const imageSize = await new Promise((resolve) => {
-      const image = new globalThis.Image();
-      image.onload = () => {
-        const scale = Math.min(
-          130 / image.naturalWidth,
-          55 / image.naturalHeight,
-          1,
-        );
-        resolve({
-          width: Math.max(1, Math.round(image.naturalWidth * scale)),
-          height: Math.max(1, Math.round(image.naturalHeight * scale)),
-        });
-      };
-      image.onerror = () => resolve({ width: 100, height: 42 });
-      image.src = logo;
-    });
-    children.push(
-      new Paragraph({
-        alignment: AlignmentType.RIGHT,
-        bidirectional: true,
-        pageBreakBefore: hasDesignerCover,
-        spacing: { after: 180 },
-        children: [
-          new ImageRun({
-            data: bytes,
-            transformation: imageSize,
-            type: imageType,
-            altText: { title: "لوگوی برند", description: logoName || "لوگو" },
+          ...(coverLogoRun ? [coverLogoRun, new TextRun({ text: "  " })] : []),
+          new TextRun({
+            text: brand.name || "PROJECT STUDIO",
+            rightToLeft: rtlCover,
+            font: docFont,
+            size: 22,
+            bold: true,
+            color: "FFFFFF",
           }),
         ],
-      }),
-    );
+      });
+      const coverRows = [
+        new TableRow({
+          height: { value: 4200, rule: HeightRule.ATLEAST },
+          children: [
+            coverCell(coverDark, 5800, [
+              coverIdentity,
+              coverParagraph(rtlCover ? "پروپوزال پروژه" : "PROJECT PROPOSAL", {
+                size: 14,
+                bold: true,
+                color: coverPink.replace("#", ""),
+                after: 500,
+              }),
+              coverParagraph(title, {
+                size: 44,
+                bold: true,
+                color: "FFFFFF",
+                after: 280,
+              }),
+              coverParagraph(project.subtitle || brand.tagline || "", {
+                size: 22,
+                color: coverPaper,
+                after: 0,
+              }),
+            ]),
+            coverCell(coverBlue, 3800, [
+              coverParagraph(rtlCover ? "شماره" : "EDITION", {
+                size: 14,
+                bold: true,
+                color: coverPaper,
+                after: 140,
+              }),
+              coverParagraph("00", {
+                size: 84,
+                bold: true,
+                color: "FFFFFF",
+                after: 260,
+              }),
+              coverParagraph("●", {
+                size: 56,
+                bold: true,
+                color: coverPink.replace("#", ""),
+                after: 0,
+              }),
+            ]),
+          ],
+        }),
+        new TableRow({
+          height: { value: 2100, rule: HeightRule.ATLEAST },
+          children: [
+            coverCell(coverBlue, 5800, [
+              coverParagraph(rtlCover ? "تهیه‌شده برای" : "PREPARED FOR", {
+                size: 13,
+                bold: true,
+                color: "FFFFFF",
+                after: 180,
+              }),
+              coverParagraph(
+                brand.clientName ||
+                  (rtlCover ? "تیم پروژه" : "Project stakeholders"),
+                {
+                  size: 24,
+                  bold: true,
+                  color: "FFFFFF",
+                  after: 0,
+                },
+              ),
+            ]),
+            coverCell(coverPink, 3800, [
+              coverParagraph(rtlCover ? "تهیه‌شده توسط" : "PREPARED BY", {
+                size: 13,
+                bold: true,
+                color: coverDark.replace("#", ""),
+                after: 180,
+              }),
+              coverParagraph(brand.name || "Project Studio", {
+                size: 24,
+                bold: true,
+                color: coverDark.replace("#", ""),
+                after: 0,
+              }),
+            ]),
+          ],
+        }),
+        new TableRow({
+          height: { value: 1050, rule: HeightRule.ATLEAST },
+          children: [
+            coverCell(
+              coverDark,
+              9600,
+              [
+                coverParagraph(
+                  rtlCover
+                    ? "نسخهٔ طراحی‌شده · پیش‌نویس برای بازبینی"
+                    : "DESIGNED EDITION  /  REVIEW DRAFT  /  CONTENT REMAINS EDITABLE",
+                  { size: 12, bold: true, color: "FFFFFF", after: 0 },
+                ),
+              ],
+              { columnSpan: 2 },
+            ),
+          ],
+        }),
+      ];
+      children.push(
+        new Table({
+          width: { size: 100, type: WidthType.PERCENTAGE },
+          columnWidths: [5800, 3800],
+          layout: TableLayoutType.FIXED,
+          visuallyRightToLeft: rtlCover,
+          borders: NO_TABLE_BORDERS,
+          rows: coverRows,
+        }),
+      );
+      children.push(new Paragraph({ text: "", spacing: { after: 360 } }));
+    }
   }
-  if (logo && hasDesignerCover) contentPageStarted = true;
+  if (logo && !templateArtwork.cover && !hasDesignerCover) {
+    const imageRun = await makeLogoRun(130, 55);
+    if (imageRun)
+      children.push(
+        new Paragraph({
+          alignment: AlignmentType.RIGHT,
+          bidirectional: true,
+          spacing: { after: 180 },
+          children: [imageRun],
+        }),
+      );
+  }
   if (brand.name || brand.tagline) {
     children.push(
       new Paragraph({
@@ -863,19 +963,12 @@ export async function createWordDocument(
                           new Paragraph({
                             alignment: AlignmentType.RIGHT,
                             bidirectional: true,
-                            children: [
-                              new TextRun({
-                                text: (cells[cellIndex] || "").replace(
-                                  /\*\*/g,
-                                  "",
-                                ),
-                                rightToLeft: true,
-                                font: docFont,
-                                size: 18,
-                                bold: rowIndex === 0,
-                                color: rowIndex === 0 ? primary : ink,
-                              }),
-                            ],
+                            children: markdownTextRuns(cells[cellIndex] || "", {
+                              font: docFont,
+                              size: 18,
+                              bold: rowIndex === 0,
+                              color: rowIndex === 0 ? primary : ink,
+                            }),
                           }),
                         ],
                       }),
@@ -900,13 +993,23 @@ export async function createWordDocument(
     }
     const isHeading = /^(#{1,3})\s/.test(line);
     const level = line.match(/^#+/)?.[0].length || 0;
-    const text = line
-      .replace(/^#{1,3}\s/, "")
-      .replace(/\*\*/g, "")
-      .replace(/^-\s/, "•  ");
+    const quote = line.match(/^\s*>\s?(.*)$/);
+    const ordered = line.match(/^\s*(\d+)[.)]\s+(.+)$/);
+    const unordered = line.match(/^\s*[-*+]\s+(.+)$/);
+    const text = quote
+      ? quote[1]
+      : ordered
+        ? `${ordered[1]}. ${ordered[2]}`
+        : unordered
+          ? `•  ${unordered[1]}`
+          : line.replace(/^#{1,3}\s/, "");
+    const isList = Boolean(ordered || unordered);
     children.push(
       new Paragraph({
-        alignment: AlignmentType.RIGHT,
+        alignment:
+          isHeading && layoutProfile.titleAlignment === "center"
+            ? AlignmentType.CENTER
+            : AlignmentType.RIGHT,
         bidirectional: true,
         heading: isHeading
           ? [
@@ -915,26 +1018,37 @@ export async function createWordDocument(
               HeadingLevel.HEADING_3,
             ][Math.min(level - 1, 2)]
           : undefined,
-        alignment:
-          isHeading && layoutProfile.titleAlignment === "center"
-            ? AlignmentType.CENTER
-            : AlignmentType.RIGHT,
+        indent:
+          isList || quote ? { right: quote ? 360 : 300, left: 80 } : undefined,
+        border: quote
+          ? {
+              right: {
+                style: BorderStyle.SINGLE,
+                size: 10,
+                color: accent,
+                space: 6,
+              },
+            }
+          : undefined,
         spacing: {
-          before: Math.round((isHeading ? 220 : 30) * densityScale),
+          before: Math.round(
+            (isHeading ? 220 : quote ? 100 : 30) * densityScale,
+          ),
           after: Math.round((isHeading ? 120 : 100) * densityScale),
         },
-        children: [
-          new TextRun({
-            text,
-            rightToLeft: true,
-            font: docFont,
-            size: isHeading ? (level === 1 ? 28 : 24) : 22,
-            bold: isHeading || /^\*\*/.test(line),
-            color: isHeading ? primary : ink,
-          }),
-        ],
+        children: markdownTextRuns(text, {
+          font: docFont,
+          size: isHeading ? (level === 1 ? 28 : 24) : quote ? 22 : 22,
+          bold: isHeading,
+          italics: Boolean(quote),
+          color: isHeading ? primary : ink,
+        }),
       }),
     );
+  }
+  if (layoutProfile.includeClosingPage !== false && templateArtwork.closing) {
+    const closingArtwork = artworkImageParagraph(templateArtwork.closing, true);
+    if (closingArtwork) children.push(closingArtwork);
   }
   return new Document({
     creator: "نقش‌نگار",

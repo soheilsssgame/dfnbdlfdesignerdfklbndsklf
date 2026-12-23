@@ -118,7 +118,12 @@ assert.ok(
   !html.includes("reference-cover"),
   "No flattened cover image should be used",
 );
-assert.ok(html.includes("#F8B0D8") && html.includes("#30A8E0"));
+for (const color of [profile.primary, profile.accent, profile.background]) {
+  assert.ok(
+    html.includes(color),
+    `The design should apply extracted color ${color}`,
+  );
+}
 assert.ok(html.includes("Project overview") && html.includes("Next steps"));
 
 const word = await createWordDocument(project, "", "", brand, profile);

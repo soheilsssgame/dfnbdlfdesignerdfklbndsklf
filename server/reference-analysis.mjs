@@ -33,11 +33,15 @@ function layoutSummary(extractedText) {
           Math.round((blockWidth / width) * 100),
           Math.round((blockHeight / height) * 100),
           Math.round(safeNumber(block.fontSize)),
-          String(block.text || "").replace(/[\r\n\t]+/g, " ").slice(0, 88),
+          String(block.text || "")
+            .replace(/[\r\n\t]+/g, " ")
+            .slice(0, 88),
         ];
       })
       .filter((block) => block[5]);
-    const fontSizes = blocks.map((block) => block[4]).filter((size) => size > 0);
+    const fontSizes = blocks
+      .map((block) => block[4])
+      .filter((size) => size > 0);
     const sortedSizes = [...fontSizes].sort((a, b) => a - b);
     return {
       page: safeNumber(page.page, 1),
@@ -52,9 +56,7 @@ function layoutSummary(extractedText) {
 
 export function prepareReferenceEvidence(extractedText, maxChars = 12_000) {
   let text = String(extractedText || "");
-  const styleMatch = text.match(
-    /\[rolenegar-template-style:(\{[^\n]*\})\]/,
-  );
+  const styleMatch = text.match(/\[rolenegar-template-style:(\{[^\n]*\})\]/);
   let measuredVisualStyle = null;
   if (styleMatch) {
     try {

@@ -18,6 +18,9 @@ test("approved design memory persists style tokens and a content-free layout ske
       templateProfile: {
         composition: "sidebar",
         pageOrientation: "square",
+        includeContents: false,
+        includeClosingPage: true,
+        referencePages: { coverPage: 2, closingPage: 9, bodyPage: 5 },
         density: "compact",
         sectionTreatment: "panel",
         sidebarRatio: 0.8,
@@ -31,6 +34,9 @@ test("approved design memory persists style tokens and a content-free layout ske
   assert.deepEqual(memory.style.colors, [{ id: "primary", value: "#123456" }]);
   assert.equal(memory.style.templateProfile.sidebarRatio, 0.48);
   assert.equal(memory.style.templateProfile.pageOrientation, "square");
+  assert.equal(memory.style.templateProfile.includeContents, false);
+  assert.equal(memory.style.templateProfile.referencePages.coverPage, 2);
+  assert.equal(memory.style.templateProfile.referencePages.closingPage, 9);
   assert.equal("executable" in memory.style.templateProfile, false);
   assert.equal(memory.structure.sectionCount, 2);
   assert.equal(memory.structure.sections[0].bullets, 2);

@@ -28,6 +28,24 @@ function safeProfile(profile) {
   const next = {};
   for (const [key, allowed] of Object.entries(ALLOWED))
     if (allowed.has(profile[key])) next[key] = profile[key];
+  for (const key of ["includeContents", "includeClosingPage"])
+    if (typeof profile[key] === "boolean") next[key] = profile[key];
+  if (profile.referencePages && typeof profile.referencePages === "object") {
+    const pages = {};
+    for (const key of [
+      "coverPage",
+      "contentsPage",
+      "sectionDividerPage",
+      "bodyPage",
+      "closingPage",
+    ]) {
+      const value = profile.referencePages[key];
+      if (value === null) pages[key] = null;
+      else if (Number.isInteger(value) && value >= 1 && value <= 200)
+        pages[key] = value;
+    }
+    if (Object.keys(pages).length) next.referencePages = pages;
+  }
   for (const key of ["sidebarRatio", "whitespaceScale"]) {
     const value = Number(profile[key]);
     if (Number.isFinite(value))

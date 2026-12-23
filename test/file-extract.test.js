@@ -4,10 +4,16 @@ import { after, test } from "node:test";
 import { createCanvas } from "@napi-rs/canvas";
 import { PDFDocument, rgb } from "pdf-lib";
 import mammoth from "mammoth";
+import JSZip from "jszip";
 import { Document, ImageRun, Packer, Paragraph } from "docx";
 import { createWordDocument } from "../src/wordExport.js";
 import { closeLocalOcrWorkers } from "../server/local-ocr.mjs";
-import { extractAsset, extractDocxImages } from "../server/file-extract.mjs";
+import {
+  extractAsset,
+  extractDocxImages,
+  extractOfficeImages,
+} from "../server/file-extract.mjs";
+import { exportSpreadsheetXlsx } from "../src/spreadsheetExport.js";
 
 after(async () => closeLocalOcrWorkers());
 
@@ -65,6 +71,102 @@ function makeTextPdf(
   pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`;
   return Buffer.from(pdf);
 }
+
+test("common presentation and spreadsheet formats yield editable source content", async () => {
+  const workbookZip = new JSZip();
+  workbookZip.file(
+    "xl/workbook.xml",
+    '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheets><sheet name="مالی" sheetId="1" r:id="rId1"/></sheets></workbook>',
+  );
+  workbookZip.file(
+    "xl/worksheets/sheet1.xml",
+    '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>موضوع</t></is></c><c r="B1" t="inlineStr"><is><t>مقدار</t></is></c></row><row r="2"><c r="A2" t="inlineStr"><is><t>درآمد</t></is></c><c r="B2"><v>120</v></c></row></sheetData></worksheet>',
+  );
+  const xlsxBytes = await workbookZip.generateAsync({ type: "nodebuffer" });
+  const spreadsheet = await extractAsset(xlsxBytes, {
+    original_name: "report.xlsx",
+    media_type:
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    role: "content",
+  });
+  assert.equal(spreadsheet.status, "text-ready");
+  assert.match(spreadsheet.text, /درآمد/);
+  assert.match(spreadsheet.text, /120/);
+
+  const exportedXlsx = await exportSpreadsheetXlsx(
+    "جدول نمونه",
+    "| عنوان | مقدار |\n| --- | --- |\n| فروش | 250 |",
+    "nodebuffer",
+  );
+  const exportedSpreadsheet = await extractAsset(exportedXlsx, {
+    original_name: "exported.xlsx",
+    media_type:
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    role: "content",
+  });
+  assert.equal(exportedSpreadsheet.status, "text-ready");
+  assert.match(exportedSpreadsheet.text, /فروش/);
+  assert.match(exportedSpreadsheet.text, /250/);
+
+  const presentationZip = new JSZip();
+  presentationZip.file(
+    "ppt/slides/slide1.xml",
+    '<p:sld xmlns:p="p" xmlns:a="a"><a:p><a:r><a:t>هدف ارائه</a:t></a:r></a:p><a:p><a:r><a:t>نکتهٔ مهم</a:t></a:r></a:p></p:sld>',
+  );
+  presentationZip.file(
+    "ppt/media/image1.png",
+    Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/7Z0AAAAASUVORK5CYII=",
+      "base64",
+    ),
+    { base64: false },
+  );
+  const pptxBytes = await presentationZip.generateAsync({ type: "nodebuffer" });
+  const embeddedImages = await extractOfficeImages(pptxBytes, "pptx");
+  assert.equal(embeddedImages.length, 1);
+  assert.equal(embeddedImages[0].mediaType, "image/png");
+  const presentation = await extractAsset(pptxBytes, {
+    original_name: "deck.pptx",
+    media_type:
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    role: "content",
+  });
+  assert.equal(presentation.status, "text-ready");
+  assert.match(presentation.text, /اسلاید 1/);
+  assert.match(presentation.text, /نکتهٔ مهم/);
+
+  const email = await extractAsset(
+    Buffer.from(
+      "Subject: Hello\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nMeeting notes",
+    ),
+    {
+      original_name: "notes.eml",
+      media_type: "message/rfc822",
+      role: "content",
+    },
+  );
+  assert.equal(email.status, "text-ready");
+  assert.match(email.text, /Meeting notes/);
+  const richText = await extractAsset(
+    Buffer.from("{\\rtf1\\ansi Budget\\par Approved}"),
+    {
+      original_name: "brief.rtf",
+      media_type: "application/rtf",
+      role: "content",
+    },
+  );
+  assert.equal(richText.status, "text-ready");
+  assert.match(richText.text, /Approved/);
+  const legacyMessage = await extractAsset(
+    Buffer.from("unparsed binary message"),
+    {
+      original_name: "legacy.msg",
+      media_type: "application/octet-stream",
+      role: "content",
+    },
+  );
+  assert.equal(legacyMessage.status, "unsupported");
+});
 
 test("DOCX template extraction retains semantic headings and tables", async () => {
   const doc = await createWordDocument({

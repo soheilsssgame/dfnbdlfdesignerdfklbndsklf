@@ -29,12 +29,14 @@
     "@tesseract.js-data/fas": "^1.0.0",
     "docx": "^9.18.0",
     "echarts": "^6.1.0",
+    "jszip": "^3.10.2",
     "lucide-react": "^1.94.0",
     "mammoth": "^1.13.1",
     "mermaid": "^13.0.0",
     "openid-client": "^6.9.1",
     "pdfjs-dist": "^6.5.438",
     "pg": "^8.23.1",
+    "pptxgenjs": "^4.0.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "tesseract.js": "^7.0.0"
@@ -52,6 +54,7 @@
     "node": ">=22.13.0"
   },
   "overrides": {
+    "image-size": "^2.4.0",
     "tar": "^8.1.10",
     "glob": "^15.0.9",
     "minimatch": "^11.0.19",

@@ -33,6 +33,16 @@
   color: #8e93a3;
   font-size: 9px;
 }
+.default-design-button {
+  border-color: #d7d0ff !important;
+  color: #4e3fc0 !important;
+  background: #f5f2ff !important;
+  font-weight: 700;
+}
+.default-design-button:hover:not(:disabled) {
+  border-color: #b7aaff !important;
+  background: #ece7ff !important;
+}
 .chat-message-text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
