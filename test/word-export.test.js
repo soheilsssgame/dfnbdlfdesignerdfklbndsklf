@@ -36,6 +36,26 @@ test("builds a valid editable DOCX package from Persian structured content", asy
   assert.match(xml, /<w:b\/>/);
 });
 
+test("Word cover omits invented proposal, client, date, and review-status claims", async () => {
+  const document = await createWordDocument(
+    {
+      docTitle: "Operational plan",
+      content: "# Scope\\nApproved work only.",
+    },
+    "",
+    "",
+    { name: "Northstar Studio" },
+  );
+  const archive = await JSZip.loadAsync(await Packer.toBuffer(document));
+  const xml = await archive.file("word/document.xml").async("string");
+  assert.match(xml, /Operational plan/);
+  assert.match(xml, /Northstar Studio/);
+  assert.doesNotMatch(
+    xml,
+    /Project stakeholders|PREPARED FOR|REVIEW DRAFT|PROJECT PROPOSAL|EDITION/,
+  );
+});
+
 test("Word designer places the uploaded brand logo on the cover, not as a loose body attachment", async () => {
   const logo =
     "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/7Z0AAAAASUVORK5CYII=";

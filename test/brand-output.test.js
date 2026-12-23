@@ -181,6 +181,39 @@ test("proposal pages inherit distinct portrait and landscape sizes from the PDF 
   assert.ok(html.includes(".closing-page{width:210mm;height:297mm"));
 });
 
+test("proposal design avoids invented cover copy and maps contents to actual output pages", () => {
+  const html = buildBrandedHtml(
+    {
+      docTitle: "Operational plan",
+      subtitle: "Prepared for review",
+      content: `# Discovery
+Understand current needs.
+# Direction
+Choose a path.
+# Delivery
+Build the agreed work.
+# Handoff
+Transfer source files.`,
+      references: [],
+    },
+    { name: "Northstar Studio" },
+  );
+  const contentsStart = html.indexOf('<div class="contents-list">');
+  const contentsEnd = html.indexOf("</ol>", contentsStart);
+  const contents = html.slice(contentsStart, contentsEnd);
+  assert.match(contents, /Discovery/);
+  assert.ok(contents.includes("<span>Discovery</span><b>03</b>"));
+  assert.ok(contents.includes("<span>Direction</span><b>03</b>"));
+  assert.ok(contents.includes("<span>Delivery</span><b>04</b>"));
+  assert.ok(contents.includes("<span>Handoff</span><b>04</b>"));
+  assert.doesNotMatch(
+    html,
+    /Project stakeholders|DESIGN EDITION|APPROVED CONTENT|A PROPOSAL FOR YOUR NEXT PROJECT/,
+  );
+  assert.doesNotMatch(html, /PREPARED BY|PREPARED FOR/);
+  assert.doesNotMatch(html, /class="cover-meta"/);
+});
+
 test("unsafe identity values fall back and TXT retains brand text", () => {
   const tokens = brandTokens({
     font: "<script>",

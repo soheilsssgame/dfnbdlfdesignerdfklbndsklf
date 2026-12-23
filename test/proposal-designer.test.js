@@ -28,6 +28,9 @@ test("creative art direction selects layered backgrounds and keeps the brand log
   );
   assert.match(designed, /class="brand-lockup"/);
   assert.match(designed, /src="data:image\/png;base64,aGVsbG8="/);
+  assert.match(designed, /\.cover-meta\{[^}]*background:#ffffffed/);
+  assert.match(designed, /\.spread-label\{font-size:clamp\(/);
+  assert.match(designed, /\.section-copy\{font-size:9\.5pt;line-height:1\.62/);
 
   const reference = buildBrandedHtml(
     {

@@ -125,6 +125,23 @@ for (const color of [profile.primary, profile.accent, profile.background]) {
   );
 }
 assert.ok(html.includes("Project overview") && html.includes("Next steps"));
+const contentsStart = html.indexOf('<div class="contents-list">');
+const contentsEnd = html.indexOf("</ol>", contentsStart);
+const contentsHtml = html.slice(contentsStart, contentsEnd);
+assert.ok(contentsHtml.includes("<span>Project overview</span><b>03</b>"));
+assert.ok(
+  contentsHtml.includes("<span>Goals and success measures</span><b>03</b>"),
+);
+assert.ok(contentsHtml.includes("<span>Scope of work</span><b>04</b>"));
+assert.doesNotMatch(
+  html,
+  /Project stakeholders|DESIGN EDITION|REVIEW DRAFT|A PROPOSAL FOR YOUR NEXT PROJECT/,
+);
+assert.equal(
+  (html.match(/class="designer-page spread-page spread-variant-/g) || [])
+    .length,
+  4,
+);
 
 const word = await createWordDocument(project, "", "", brand, profile);
 const docx = await Packer.toBuffer(word);

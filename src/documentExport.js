@@ -563,13 +563,44 @@ function buildProposalDesignerHtml(project, brand, logo, fonts) {
   const groups = [];
   for (let index = 0; index < sections.length; index += 2)
     groups.push(sections.slice(index, index + 2));
+  const artwork = brand.templateArtwork || {};
+  const contentsImage = safeArtworkDataUrl(artwork.contents?.dataUrl);
+  const includeContents =
+    typeof templateProfile.includeContents === "boolean"
+      ? templateProfile.includeContents
+      : sections.length > 1;
+  const dividerImage = safeArtworkDataUrl(artwork.divider?.dataUrl);
+  const closingImage = safeArtworkDataUrl(artwork.closing?.dataUrl);
+  const includeClosing =
+    templateProfile.includeClosingPage === true ||
+    (templateProfile.includeClosingPage !== false && Boolean(closingImage));
+  const hasCover = templateProfile.coverStyle !== "none";
+  const groupPageNumbers = [];
+  let nextPageNumber = 1 + Number(hasCover) + Number(includeContents);
+  for (const group of groups) {
+    if (dividerImage && group[0]?.level === 1) nextPageNumber += 1;
+    groupPageNumbers.push(nextPageNumber);
+    nextPageNumber += 1;
+  }
+  const totalPageCount = nextPageNumber - 1 + Number(includeClosing);
   const tocEntries = sections
+    .map((section, index) => {
+      const pageNumber = groupPageNumbers[Math.floor(index / 2)];
+      return `<li><span class="toc-number">${String(index + 1).padStart(2, "0")}</span><span>${escapeHtml(section.title)}</span><b>${String(pageNumber).padStart(2, "0")}</b></li>`;
+    })
+    .join("");
+  const coverMetadata = [
+    [rtl ? "مشتری" : "PREPARED FOR", brand.clientName],
+    [rtl ? "تهیه‌کننده" : "PREPARED BY", brand.preparedBy],
+    [rtl ? "تاریخ" : "DATE", brand.projectDate],
+    [rtl ? "شناسهٔ پروژه" : "PROJECT ID", brand.projectCode],
+  ]
+    .filter(([, value]) => String(value || "").trim())
     .map(
-      (section, index) =>
-        `<li><span class="toc-number">${String(index + 1).padStart(2, "0")}</span><span>${escapeHtml(section.title)}</span><b>${String(index + 1).padStart(2, "0")}</b></li>`,
+      ([label, value]) =>
+        `<div><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`,
     )
     .join("");
-  const artwork = brand.templateArtwork || {};
   const coverArtwork = artwork.cover;
   const coverImage = safeArtworkDataUrl(coverArtwork?.dataUrl);
   const coverSlots = [...(coverArtwork?.textSlots || [])].sort(
@@ -577,16 +608,10 @@ function buildProposalDesignerHtml(project, brand, logo, fonts) {
   );
   const cover = coverImage
     ? `<section class="designer-page cover-page reference-art-page" style="background-image:url('${coverImage}')">${referenceLogo}${artworkTextSlot(coverSlots[0], project.docTitle || project.title || title, "reference-cover-title", rtl)}${artworkTextSlot(coverSlots[1], project.subtitle || brand.clientName || subtitle, "reference-cover-subtitle", rtl)}</section>`
-    : `<section class="designer-page cover-page cover-bg-${backgroundTreatment} cover-motif-${decorativeMotifClass}"><div class="cover-shapes" aria-hidden="true"><i class="shape shape-red"></i><i class="shape shape-pink"></i><i class="shape shape-aqua"></i><i class="shape shape-orbit"></i></div><div class="cover-top"><div class="brand-lockup">${logoSource ? `<img src="${logoSource}" alt="">` : ""}<span>${brandName}${brand.tagline ? `<small>${escapeHtml(brand.tagline)}</small>` : ""}</span></div><span class="cover-mark">00 / ${rtl ? "پروپوزال پروژه" : "PROJECT PROPOSAL"}</span></div><div class="cover-title"><p class="eyebrow">${rtl ? "پیشنهاد همکاری" : "A PROPOSAL FOR YOUR NEXT PROJECT"}</p><h1>${title}</h1>${subtitle ? `<p class="cover-subtitle">${subtitle}</p>` : ""}</div><div class="cover-meta"><div><span>${rtl ? "تهیه‌شده برای" : "PREPARED FOR"}</span><strong>${escapeHtml(brand.clientName || (rtl ? "تیم پروژه" : "Project stakeholders"))}</strong></div><div><span>${rtl ? "تهیه‌شده توسط" : "PREPARED BY"}</span><strong>${brandName}</strong></div><div><span>${rtl ? "وضعیت" : "DOCUMENT"}</span><strong>${rtl ? "نمونه برای بازبینی" : "DESIGN EDITION · REVIEW DRAFT"}</strong></div></div></section>`;
-  const contentsImage = safeArtworkDataUrl(artwork.contents?.dataUrl);
-  const includeContents =
-    typeof templateProfile.includeContents === "boolean"
-      ? templateProfile.includeContents
-      : sections.length > 1;
+    : `<section class="designer-page cover-page cover-bg-${backgroundTreatment} cover-motif-${decorativeMotifClass}"><div class="cover-shapes" aria-hidden="true"><i class="shape shape-red"></i><i class="shape shape-pink"></i><i class="shape shape-aqua"></i><i class="shape shape-orbit"></i></div><div class="cover-top"><div class="brand-lockup">${logoSource ? `<img src="${logoSource}" alt="">` : ""}<span>${brandName}${brand.tagline ? `<small>${escapeHtml(brand.tagline)}</small>` : ""}</span></div><span class="cover-mark">${rtl ? "پروپوزال" : "PROJECT PROPOSAL"}</span></div><div class="cover-title"><p class="eyebrow">${escapeHtml(brand.documentType || (rtl ? "پیشنهاد پروژه" : "PROPOSAL"))}</p><h1>${title}</h1>${subtitle ? `<p class="cover-subtitle">${subtitle}</p>` : ""}</div>${coverMetadata ? `<div class="cover-meta">${coverMetadata}</div>` : ""}</section>`;
   const contents = includeContents
-    ? `<section class="designer-page contents-page${contentsImage ? " reference-contents-page" : ""}"${contentsImage ? ` style="background-image:url('${contentsImage}')"` : ""}><div class="contents-dark"><p class="eyebrow">${rtl ? "راهنمای سند" : "THE PROPOSAL"}</p><h2>${rtl ? "فهرست" : "Table of contents"}<sup>*</sup></h2><div class="contents-orbit" aria-hidden="true"></div><p class="contents-note">${rtl ? "مسیر مطالعه بر اساس ساختار واقعی محتوا" : "A clear route through the document."}</p></div><div class="contents-list"><div class="contents-heading"><span>${pageLogo}${brandName}</span><b>${rtl ? "فهرست" : "CONTENTS"}</b></div><ol>${tocEntries}</ol><div class="contents-foot">${rtl ? "ساختار بر پایهٔ محتوای تأییدشده" : "BASED ON THE APPROVED CONTENT"}</div></div></section>`
+    ? `<section class="designer-page contents-page${contentsImage ? " reference-contents-page" : ""}"${contentsImage ? ` style="background-image:url('${contentsImage}')"` : ""}><div class="contents-dark"><p class="eyebrow">${rtl ? "راهنمای سند" : "THE PROPOSAL"}</p><h2>${rtl ? "فهرست" : "Contents"}</h2><div class="contents-orbit" aria-hidden="true"></div><p class="contents-note">${rtl ? "نمای کلی فصل‌ها و مسیر مطالعه" : "Section list and page references"}</p></div><div class="contents-list"><div class="contents-heading"><span>${pageLogo}${brandName}</span><b>${rtl ? "فهرست" : "CONTENTS"}</b></div><ol>${tocEntries}</ol><div class="contents-foot">${rtl ? "نمای کلی بخش‌های سند" : "DOCUMENT SECTION INDEX"}</div></div></section>`
     : "";
-  const dividerImage = safeArtworkDataUrl(artwork.divider?.dataUrl);
   const dividerSlots = [...(artwork.divider?.textSlots || [])].sort(
     (a, b) => (Number(b.fontSizePt) || 0) - (Number(a.fontSizePt) || 0),
   );
@@ -600,22 +625,19 @@ function buildProposalDesignerHtml(project, brand, logo, fonts) {
             `<section class="proposal-section level-${section.level}"><div class="section-kicker"><span>${pageNo}.${index + 1}</span><i></i></div><h${Math.min(4, section.level + 1)}>${escapeHtml(section.title)}</h${Math.min(4, section.level + 1)}><div class="section-copy">${renderMarkdownHtml(section.content)}</div></section>`,
         )
         .join("");
-      const firstParagraph = first.content
-        .split(/\r?\n/)
-        .find((line) => line.trim() && !/^(?:#{1,6}\s|[-*]\s|\|)/.test(line));
-      const pullQuote = firstParagraph
-        ? `<blockquote>${escapeHtml(firstParagraph.replace(/\*\*/g, "").slice(0, 160))}</blockquote>`
-        : "";
+      const printedPageNumber = String(groupPageNumbers[groupIndex]).padStart(
+        2,
+        "0",
+      );
       const bodyImage = safeArtworkDataUrl(artwork.body?.dataUrl);
       const dividerPage =
         dividerImage && first.level === 1
           ? `<section class="designer-page section-divider reference-art-page" style="background-image:url('${dividerImage}')">${artworkTextSlot(dividerSlots[0], first.title, "reference-divider-title", rtl)}</section>`
           : "";
-      return `${dividerPage}<section class="designer-page spread-page bg-${backgroundTreatment} motif-${decorativeMotifClass}${bodyImage ? " reference-body-page" : ""}" style="--spread-accent:${groupIndex % 2 ? theme.red : theme.blue}${bodyImage ? `;background-image:url('${bodyImage}')` : ""}"><div class="spread-art"><div class="spread-circle spread-circle-a"></div><div class="spread-circle spread-circle-b"></div><div class="spread-overline">${pageLogo}${brandName} <span>/</span> ${rtl ? "پروپوزال" : "PROJECT PROPOSAL"}</div><div class="spread-number">${pageNo}<sup>*</sup></div><div class="spread-label">${escapeHtml(first.title)}</div><div class="spread-foot">${String(groupIndex + 2).padStart(2, "0")} / ${String(groups.length + 1).padStart(2, "0")}</div></div><div class="spread-content"><div class="running-head"><span>${rtl ? "شرح پروژه" : "PROJECT OVERVIEW"}</span><b>${pageNo}</b></div>${pullQuote}${sectionsHtml}<div class="spread-rule"></div></div></section>`;
+      return `${dividerPage}<section class="designer-page spread-page spread-variant-${groupIndex % 4} bg-${backgroundTreatment} motif-${decorativeMotifClass}${bodyImage ? " reference-body-page" : ""}" style="--spread-accent:${groupIndex % 2 ? theme.red : theme.blue}${bodyImage ? `;background-image:url('${bodyImage}')` : ""}"><div class="spread-art"><div class="spread-circle spread-circle-a"></div><div class="spread-circle spread-circle-b"></div><div class="spread-overline">${pageLogo}${brandName} <span>/</span> ${rtl ? "پروپوزال" : "PROJECT PROPOSAL"}</div><div class="spread-number">${pageNo}</div><div class="spread-label">${escapeHtml(first.title)}</div><div class="spread-foot">${printedPageNumber} / ${String(totalPageCount).padStart(2, "0")}</div></div><div class="spread-content"><div class="running-head"><span>${escapeHtml(project.docTitle || project.title || brandName)}</span><b>${printedPageNumber}</b></div>${sectionsHtml}<div class="spread-rule"></div></div></section>`;
     })
     .join("");
   const closingArtwork = artwork.closing;
-  const closingImage = safeArtworkDataUrl(closingArtwork?.dataUrl);
   const closingSlots = [...(closingArtwork?.textSlots || [])]
     .filter((slot) => Number(slot.y) >= 30 && Number(slot.y) <= 75)
     .sort((a, b) => Number(a.y) - Number(b.y));
@@ -623,13 +645,10 @@ function buildProposalDesignerHtml(project, brand, logo, fonts) {
   const closingHeading =
     finalSection?.title || (rtl ? "گام بعدی" : "Next steps");
   const closingCopy = finalSection?.content
-    ?.split(/\\r?\\n/)
-    .find((line) => line.trim() && !/^(?:#{1,6}\\s|[-*]\\s|\\|)/.test(line))
-    ?.replace(/\\*\\*/g, "")
+    ?.split(/\r?\n/)
+    .find((line) => line.trim() && !/^(?:#{1,6}\s|[-*]\s|\|)/.test(line))
+    ?.replace(/\*\*/g, "")
     .slice(0, 180);
-  const includeClosing =
-    templateProfile.includeClosingPage === true ||
-    (templateProfile.includeClosingPage !== false && Boolean(closingImage));
   const closing = !includeClosing
     ? ""
     : closingImage
@@ -816,6 +835,8 @@ function buildProposalDesignerHtml(project, brand, logo, fonts) {
     `:root{--profile-sidebar-ratio:${sidebarRatio};--profile-whitespace:${whitespaceScale}}`,
     creativeBackgroundCss,
     creativeMotifCss,
+    `.spread-page.spread-variant-1 .spread-art:before{inset:0 0 0 48%;width:52%;clip-path:polygon(28% 0,100% 0,100% 100%,0 100%)}.spread-page.spread-variant-1 .spread-circle-a{width:122mm;height:122mm;right:-54mm;top:-40mm}.spread-page.spread-variant-2 .spread-art:before{inset:0 0 0 66%;width:34%;clip-path:polygon(0 0,100% 0,100% 100%,42% 100%)}.spread-page.spread-variant-2 .spread-circle-b{width:112mm;height:112mm;left:-52mm;bottom:-43mm;border-width:12mm}.spread-page.spread-variant-3 .spread-art:before{inset:0 0 0 42%;width:58%;clip-path:polygon(40% 0,100% 0,100% 100%,0 100%)}.spread-page.spread-variant-3 .spread-art:after{content:"";position:absolute;inset:9%;border:1px solid #ffffff80;background:repeating-linear-gradient(135deg,transparent 0 12px,#ffffff12 13px 14px);clip-path:polygon(16% 0,100% 0,84% 100%,0 100%)}.spread-page.spread-variant-3 .spread-number{align-self:flex-start;font-size:clamp(64pt,10vw,112pt)}`,
+    `.cover-page{isolation:isolate;background-color:var(--blue)}.cover-page:before{content:"";position:absolute;inset:0 auto 0 0;width:3mm;background:var(--pink);z-index:0}.cover-title{max-width:92%;padding:16mm 13mm 17mm;border-inline-start:2mm solid var(--pink);background:linear-gradient(118deg,var(--dark),color-mix(in srgb,var(--dark) 88%,var(--blue)));box-shadow:0 10mm 24mm #10131b38}.cover-title h1{font-size:clamp(34pt,5vw,48pt);line-height:.98;letter-spacing:-.035em;text-wrap:balance}.cover-meta{align-self:stretch;grid-template-columns:repeat(auto-fit,minmax(34mm,1fr));gap:3mm;border:0;border-radius:2mm;background:#ffffffed;color:var(--dark);padding:5mm;max-width:92%;box-shadow:0 4mm 14mm #15192222}.cover-meta div{padding:2mm 3mm;border-inline-start:1px solid color-mix(in srgb,var(--dark) 18%,transparent)}.cover-meta span{font-size:6.5pt;color:var(--dark);font-weight:800;opacity:.65}.cover-meta strong{font-size:9pt;line-height:1.35}.cover-mark{border:1px solid #ffffff70;border-radius:99px;padding:2.5mm 4mm;letter-spacing:.15em}.contents-dark{background:linear-gradient(145deg,var(--dark),color-mix(in srgb,var(--dark) 76%,var(--blue)))}.contents-list{background:linear-gradient(150deg,#fff 68%,color-mix(in srgb,var(--aqua) 28%,#fff))}.contents-list li{grid-template-columns:14mm 1fr 14mm;min-height:13mm;border-bottom:1px solid color-mix(in srgb,var(--dark) 24%,transparent);transition:background .2s ease}.contents-list li:nth-child(odd){background:linear-gradient(90deg,transparent 0 96%,var(--blue) 96% 100%)}.contents-list li b{font-variant-numeric:tabular-nums}.spread-art{isolation:isolate;background:linear-gradient(155deg,var(--dark),color-mix(in srgb,var(--dark) 74%,#111))}.spread-art:before{inset:0 0 0 56%;width:44%;background:linear-gradient(160deg,var(--spread-accent),color-mix(in srgb,var(--spread-accent) 72%,var(--pink)));clip-path:polygon(16% 0,100% 0,100% 100%,0 100%)}.spread-number{font-size:clamp(72pt,12vw,136pt);font-variant-numeric:tabular-nums;text-shadow:0 4mm 16mm #1118}.spread-label{font-size:clamp(26pt,4vw,38pt);letter-spacing:-.025em;text-wrap:balance}.spread-content{position:relative;background:linear-gradient(145deg,#fff 70%,color-mix(in srgb,var(--aqua) 18%,#fff));padding-top:16mm}.spread-content:before{content:"";position:absolute;top:0;inset-inline-start:15mm;width:22mm;height:2mm;background:var(--spread-accent)}.running-head{font-size:8pt;letter-spacing:.08em;padding-bottom:4mm}.section-kicker{font-variant-numeric:tabular-nums;letter-spacing:.12em;padding-bottom:1.5mm}.proposal-section h2,.proposal-section h3,.proposal-section h4{letter-spacing:-.015em}.proposal-section h2{font-size:22pt}.section-copy{font-size:9.5pt;line-height:1.62}.section-copy p{max-width:92%;line-height:1.62}.section-copy th{border-bottom:2px solid var(--spread-accent)}`,
     innerPageBackgroundCss,
     innerPageMotifCss,
     ".reference-brand-logo{position:absolute;z-index:5;max-height:14%;object-fit:contain}.page-brand-logo{max-width:14mm;max-height:8mm;object-fit:contain;vertical-align:middle;margin-inline-end:2mm}.spread-overline{display:flex;align-items:center;gap:2mm}.generic-closing-page strong{display:flex;align-items:center;gap:3mm}.generic-closing-page .page-brand-logo{max-width:28mm;max-height:14mm}",

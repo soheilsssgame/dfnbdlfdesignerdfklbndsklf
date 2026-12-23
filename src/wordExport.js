@@ -569,7 +569,9 @@ export async function createWordDocument(
   );
   const coverParagraph = (text, options = {}) =>
     new Paragraph({
-      alignment: rtlCover ? AlignmentType.RIGHT : AlignmentType.LEFT,
+      alignment:
+        options.alignment ||
+        (rtlCover ? AlignmentType.RIGHT : AlignmentType.LEFT),
       bidirectional: rtlCover,
       spacing: { before: options.before || 0, after: options.after ?? 100 },
       children: [
@@ -689,125 +691,147 @@ export async function createWordDocument(
       const coverIdentity = new Paragraph({
         alignment: rtlCover ? AlignmentType.RIGHT : AlignmentType.LEFT,
         bidirectional: rtlCover,
-        spacing: { after: 550 },
+        spacing: { after: 700 },
         children: [
           ...(coverLogoRun ? [coverLogoRun, new TextRun({ text: "  " })] : []),
-          new TextRun({
-            text: brand.name || "PROJECT STUDIO",
-            rightToLeft: rtlCover,
-            font: docFont,
-            size: 22,
-            bold: true,
-            color: "FFFFFF",
-          }),
+          ...(brand.name
+            ? [
+                new TextRun({
+                  text: brand.name,
+                  rightToLeft: rtlCover,
+                  font: docFont,
+                  size: 22,
+                  bold: true,
+                  color: "FFFFFF",
+                }),
+              ]
+            : []),
         ],
       });
+      const projectType = String(brand.documentType || "").trim();
+      const projectSubtitle = String(
+        project.subtitle || brand.tagline || "",
+      ).trim();
+      const coverHeroHeight =
+        layoutOrientation === PageOrientation.LANDSCAPE ? 5600 : 8000;
+      const coverFields = [
+        {
+          label: rtlCover ? "مشتری" : "PREPARED FOR",
+          value: brand.clientName,
+        },
+        {
+          label: rtlCover ? "تهیه‌کننده" : "PREPARED BY",
+          value: brand.preparedBy,
+        },
+        { label: rtlCover ? "تاریخ" : "DATE", value: brand.projectDate },
+        {
+          label: rtlCover ? "شناسهٔ پروژه" : "PROJECT ID",
+          value: brand.projectCode,
+        },
+      ].filter((field) => String(field.value || "").trim());
       const coverRows = [
         new TableRow({
-          height: { value: 4200, rule: HeightRule.ATLEAST },
+          height: { value: coverHeroHeight, rule: HeightRule.ATLEAST },
           children: [
-            coverCell(coverDark, 5800, [
+            coverCell(coverDark, 6800, [
               coverIdentity,
-              coverParagraph(rtlCover ? "پروپوزال پروژه" : "PROJECT PROPOSAL", {
-                size: 14,
-                bold: true,
-                color: coverPink.replace("#", ""),
-                after: 500,
-              }),
+              ...(projectType
+                ? [
+                    coverParagraph(projectType.toUpperCase(), {
+                      size: 13,
+                      bold: true,
+                      color: coverPink.replace("#", ""),
+                      after: 520,
+                    }),
+                  ]
+                : []),
               coverParagraph(title, {
-                size: 44,
+                size: 48,
                 bold: true,
                 color: "FFFFFF",
-                after: 280,
+                after: projectSubtitle ? 320 : 0,
               }),
-              coverParagraph(project.subtitle || brand.tagline || "", {
-                size: 22,
-                color: coverPaper,
-                after: 0,
-              }),
+              ...(projectSubtitle
+                ? [
+                    coverParagraph(projectSubtitle, {
+                      size: 20,
+                      color: coverPaper,
+                      after: 0,
+                    }),
+                  ]
+                : []),
             ]),
-            coverCell(coverBlue, 3800, [
-              coverParagraph(rtlCover ? "شماره" : "EDITION", {
-                size: 14,
-                bold: true,
-                color: coverPaper,
-                after: 140,
-              }),
-              coverParagraph("00", {
-                size: 84,
-                bold: true,
-                color: "FFFFFF",
-                after: 260,
-              }),
-              coverParagraph("●", {
-                size: 56,
-                bold: true,
-                color: coverPink.replace("#", ""),
-                after: 0,
-              }),
-            ]),
-          ],
-        }),
-        new TableRow({
-          height: { value: 2100, rule: HeightRule.ATLEAST },
-          children: [
-            coverCell(coverBlue, 5800, [
-              coverParagraph(rtlCover ? "تهیه‌شده برای" : "PREPARED FOR", {
-                size: 13,
-                bold: true,
-                color: "FFFFFF",
-                after: 180,
-              }),
+            coverCell(coverBlue, 2800, [
               coverParagraph(
-                brand.clientName ||
-                  (rtlCover ? "تیم پروژه" : "Project stakeholders"),
+                (brand.name || title).trim().slice(0, 1).toUpperCase(),
                 {
-                  size: 24,
+                  size: 112,
                   bold: true,
                   color: "FFFFFF",
                   after: 0,
+                  alignment: AlignmentType.CENTER,
                 },
               ),
-            ]),
-            coverCell(coverPink, 3800, [
-              coverParagraph(rtlCover ? "تهیه‌شده توسط" : "PREPARED BY", {
-                size: 13,
+              coverParagraph("●", {
+                size: 32,
                 bold: true,
-                color: coverDark.replace("#", ""),
-                after: 180,
-              }),
-              coverParagraph(brand.name || "Project Studio", {
-                size: 24,
-                bold: true,
-                color: coverDark.replace("#", ""),
+                color: coverPink.replace("#", ""),
                 after: 0,
+                alignment: AlignmentType.CENTER,
               }),
             ]),
           ],
         }),
+        ...(coverFields.length
+          ? [
+              new TableRow({
+                height: { value: 1900, rule: HeightRule.ATLEAST },
+                children: [
+                  coverCell(coverBlue, 6800, [
+                    coverParagraph(
+                      `${coverFields[0].label}  /  ${coverFields[0].value}`,
+                      {
+                        size: 18,
+                        bold: true,
+                        color: "FFFFFF",
+                        after: 0,
+                      },
+                    ),
+                  ]),
+                  coverCell(
+                    coverPink,
+                    2800,
+                    coverFields.length > 1
+                      ? coverFields.slice(1).map((field) =>
+                          coverParagraph(`${field.label}  /  ${field.value}`, {
+                            size: 12,
+                            bold: true,
+                            color: coverDark.replace("#", ""),
+                            after: 100,
+                          }),
+                        )
+                      : [coverParagraph("", { size: 1, after: 0 })],
+                  ),
+                ],
+              }),
+            ]
+          : []),
         new TableRow({
-          height: { value: 1050, rule: HeightRule.ATLEAST },
+          height: { value: 520, rule: HeightRule.ATLEAST },
           children: [
-            coverCell(
-              coverDark,
-              9600,
-              [
-                coverParagraph(
-                  rtlCover
-                    ? "نسخهٔ طراحی‌شده · پیش‌نویس برای بازبینی"
-                    : "DESIGNED EDITION  /  REVIEW DRAFT  /  CONTENT REMAINS EDITABLE",
-                  { size: 12, bold: true, color: "FFFFFF", after: 0 },
-                ),
-              ],
-              { columnSpan: 2 },
-            ),
+            coverCell(coverBlue, 6800, [
+              coverParagraph("", { size: 1, after: 0 }),
+            ]),
+            coverCell(coverPink, 2800, [
+              coverParagraph("", { size: 1, after: 0 }),
+            ]),
           ],
         }),
       ];
       children.push(
         new Table({
           width: { size: 100, type: WidthType.PERCENTAGE },
-          columnWidths: [5800, 3800],
+          columnWidths: [6800, 2800],
           layout: TableLayoutType.FIXED,
           visuallyRightToLeft: rtlCover,
           borders: NO_TABLE_BORDERS,
