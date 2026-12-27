@@ -69,7 +69,15 @@ jobs:
           if (-not $health.localLoginEnabled -or -not $health.storageConfigured) { throw "Standalone backend health checks failed." }
           $page = Invoke-WebRequest -Uri "$($ready.url)/" -UseBasicParsing -TimeoutSec 10
           if ($page.StatusCode -ne 200 -or $page.Content -notmatch '<div id="root"') { throw "Bundled frontend failed the HTTP smoke test." }
-          Write-Host "Standalone app and local API are responding at $($ready.url)"
+          $windowFile = Join-Path $env:LOCALAPPDATA "RoleNegarStudio\window-loaded.json"
+          for ($attempt = 0; $attempt -lt 30 -and -not (Test-Path $windowFile); $attempt++) { Start-Sleep -Seconds 1 }
+          if (-not (Test-Path $windowFile)) {
+            $errorFile = Join-Path $env:LOCALAPPDATA "RoleNegarStudio\startup-error.txt"
+            $detail = if (Test-Path $errorFile) { (Get-Content $errorFile -Raw).Replace("`r", " ").Replace("`n", " ") } else { "Electron did not report a loaded application window." }
+            Write-Output "::error file=.github/workflows/windows-installer.yml,line=70::$detail"
+            throw "Electron window failed to load: $detail"
+          }
+          Write-Host "Standalone app window and local API are responding at $($ready.url)"
           taskkill /PID $process.Id /T /F | Out-Null
       - name: Publish smoke-tested installer as a GitHub prerelease
         env:

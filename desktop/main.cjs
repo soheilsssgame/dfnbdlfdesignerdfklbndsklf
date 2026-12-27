@@ -53,9 +53,15 @@ function serverScriptPath() {
 }
 
 async function startBackend() {
-  try {
-    fs.unlinkSync(startupErrorFile());
-  } catch {}
+  for (const marker of [
+    startupErrorFile(),
+    path.join(userData(), "backend-ready.json"),
+    path.join(userData(), "window-loaded.json"),
+  ]) {
+    try {
+      fs.unlinkSync(marker);
+    } catch {}
+  }
   const port = await choosePort();
   backendUrl = `http://127.0.0.1:${port}`;
   const script = serverScriptPath();
@@ -114,6 +120,59 @@ async function startBackend() {
     await new Promise((resolve) => setTimeout(resolve, 150));
   }
   throw new Error("سرویس محلی در زمان مجاز آماده نشد.");
+}
+
+function showAppWindow(url) {
+  if (appWindow && !appWindow.isDestroyed()) appWindow.close();
+  const window = new BrowserWindow({
+    width: 1440,
+    height: 960,
+    minWidth: 900,
+    minHeight: 650,
+    title: "نقش‌نگار",
+    backgroundColor: "#f5f6fb",
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  appWindow = window;
+  window.webContents.setWindowOpenHandler(({ url: target }) => {
+    try {
+      if (new URL(target).protocol === "https:") shell.openExternal(target);
+    } catch {}
+    return { action: "deny" };
+  });
+  window.webContents.on("will-navigate", (event, target) => {
+    try {
+      if (new URL(target).origin === new URL(url).origin) return;
+      event.preventDefault();
+      if (new URL(target).protocol === "https:") shell.openExternal(target);
+    } catch {
+      event.preventDefault();
+    }
+  });
+  window.webContents.once("did-finish-load", () => {
+    try {
+      fs.writeFileSync(
+        path.join(userData(), "window-loaded.json"),
+        JSON.stringify({ url, loadedAt: new Date().toISOString() }),
+        { mode: 0o600 },
+      );
+    } catch (error) {
+      recordStartupError(error);
+    }
+  });
+  window.webContents.once("did-fail-load", (_event, code, description) => {
+    recordStartupError(
+      new Error(`رابط برنامه بارگذاری نشد (${code}): ${description}`),
+    );
+  });
+  window.loadURL(url).catch(recordStartupError);
+  window.on("closed", () => {
+    if (appWindow === window) appWindow = undefined;
+  });
 }
 
 function showStartupError(message) {
@@ -199,9 +258,11 @@ app.on("activate", () => {
   if (!appWindow && backendUrl) showAppWindow(backendUrl);
 });
 app.on("before-quit", () => {
-  try {
-    fs.unlinkSync(path.join(userData(), "backend-ready.json"));
-  } catch {}
+  for (const marker of ["backend-ready.json", "window-loaded.json"]) {
+    try {
+      fs.unlinkSync(path.join(userData(), marker));
+    } catch {}
+  }
   if (backendModule?.server?.listening) {
     backendModule.server.close();
     backendModule.server.closeAllConnections();
