@@ -23,6 +23,8 @@ async function startServer(dataDir) {
     ROLNEGAR_DATA_DIR: dataDir,
     NODE_ENV: "production",
     ADMIN_PASSWORD: "test-only-strong-password",
+    DEMO_PASSWORD: "123456789",
+    DEMO_AUTH_ENABLED: "true",
     API_HOST: "127.0.0.1",
     API_PORT: String(port),
     APP_BASE_URL: `http://127.0.0.1:${port}`,
@@ -67,7 +69,9 @@ test("standalone local projects and assets persist encrypted across server resta
   let { child, base } = await startServer(dataDir);
   t.after(() => child.kill("SIGTERM"));
 
-  const health = await fetch(`${base}/api/health`).then((response) => response.json());
+  const health = await fetch(`${base}/api/health`).then((response) =>
+    response.json(),
+  );
   assert.equal(health.localLoginEnabled, true);
   assert.equal(health.storageConfigured, true);
   assert.equal(health.databaseReady, false);
@@ -75,6 +79,13 @@ test("standalone local projects and assets persist encrypted across server resta
   const page = await fetch(`${base}/`);
   assert.equal(page.status, 200);
   assert.match(await page.text(), /<div id="root"/);
+  const demoLogin = await fetch(`${base}/api/local-auth/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ username: "demo", password: "123456789" }),
+  });
+  assert.equal(demoLogin.status, 200);
+  assert.equal((await demoLogin.json()).role, "designer");
 
   const login = await fetch(`${base}/api/local-auth/login`, {
     method: "POST",

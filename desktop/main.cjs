@@ -1,6 +1,5 @@
 const fs = require("node:fs");
 const path = require("node:path");
-const crypto = require("node:crypto");
 const net = require("node:net");
 const { pathToFileURL } = require("node:url");
 const {
@@ -10,7 +9,6 @@ const {
   dialog,
   clipboard,
   shell,
-  safeStorage,
   net: electronNet,
 } = require("electron");
 
@@ -20,13 +18,11 @@ if (!singleInstance) app.quit();
 let appWindow;
 let backendModule;
 let backendUrl = "";
-let bootstrapPassword = "";
-let firstRun = false;
+const bootstrapPassword = "123456789";
 const userData = () =>
   process.platform === "win32"
     ? path.join(app.getPath("home"), "AppData", "Local", "RoleNegarStudio")
     : path.join(app.getPath("userData"), "RoleNegarStudio");
-const bootstrapFile = () => path.join(userData(), "admin-password.enc");
 const dataDirectory = () => path.join(userData(), "data");
 const startupErrorFile = () => path.join(userData(), "startup-error.txt");
 function recordStartupError(error) {
@@ -38,45 +34,6 @@ function recordStartupError(error) {
       { mode: 0o600 },
     );
   } catch {}
-}
-
-function getBootstrapPassword() {
-  if (bootstrapPassword) return bootstrapPassword;
-  fs.mkdirSync(userData(), { recursive: true });
-  const file = bootstrapFile();
-  if (!safeStorage.isEncryptionAvailable() && !app.isPackaged) {
-    const developmentFile = path.join(userData(), "admin-password.dev");
-    try {
-      bootstrapPassword = fs.readFileSync(developmentFile, "utf8");
-      return bootstrapPassword;
-    } catch (error) {
-      if (error.code !== "ENOENT") throw error;
-    }
-    firstRun = true;
-    bootstrapPassword = crypto.randomBytes(24).toString("base64url");
-    fs.writeFileSync(developmentFile, bootstrapPassword, {
-      mode: 0o600,
-      flag: "wx",
-    });
-    return bootstrapPassword;
-  }
-  if (!safeStorage.isEncryptionAvailable())
-    throw new Error("مخزن امن ویندوز در دسترس نیست؛ اجرای مستقل متوقف شد.");
-  try {
-    bootstrapPassword = safeStorage.decryptString(fs.readFileSync(file));
-  } catch (error) {
-    if (error.code !== "ENOENT")
-      throw new Error(
-        `رمز مدیر محلی از مخزن امن ویندوز خوانده نشد: ${error.message}`,
-      );
-    firstRun = true;
-    bootstrapPassword = crypto.randomBytes(24).toString("base64url");
-    fs.writeFileSync(file, safeStorage.encryptString(bootstrapPassword), {
-      mode: 0o600,
-      flag: "wx",
-    });
-  }
-  return bootstrapPassword;
 }
 
 async function choosePort() {
@@ -108,7 +65,7 @@ async function startBackend() {
   Object.assign(process.env, {
     ROLNEGAR_DESKTOP_LOCAL: "true",
     ROLNEGAR_DATA_DIR: dataDirectory(),
-    ADMIN_PASSWORD: getBootstrapPassword(),
+    ADMIN_PASSWORD: bootstrapPassword,
     API_HOST: "127.0.0.1",
     API_PORT: String(port),
     APP_BASE_URL: backendUrl,
@@ -130,8 +87,8 @@ async function startBackend() {
     AI_VISION_ENABLED: "false",
     OCR_SERVICE_URL: "",
     OCR_SHARED_TOKEN: "",
-    DEMO_AUTH_ENABLED: "false",
-    DEMO_PASSWORD: "",
+    DEMO_AUTH_ENABLED: "true",
+    DEMO_PASSWORD: bootstrapPassword,
   });
   backendModule = await import(pathToFileURL(script).href);
   for (let attempt = 0; attempt < 100; attempt++) {
@@ -186,64 +143,13 @@ function showStartupError(message) {
   );
 }
 
-async function showBootstrapNotice() {
-  if (!firstRun) return;
-  const result = await dialog.showMessageBox({
-    type: "info",
-    title: "رمز آغازین مدیر محلی",
-    message: "حساب مدیر این دستگاه ساخته شد.",
-    detail: `نام کاربری: admin\nرمز آغازین: ${bootstrapPassword}\n\nاین رمز فقط اکنون نمایش داده می‌شود. آن را در محل امن نگه‌دار؛ نقش‌نگار آن را به‌صورت رمزگذاری‌شده در مخزن امن ویندوز نگه می‌دارد.`,
-    buttons: ["کپی رمز", "ادامه"],
-    defaultId: 1,
-    cancelId: 1,
-  });
-  if (result.response === 0) clipboard.writeText(bootstrapPassword);
-  firstRun = false;
-}
-
-function showAppWindow(url) {
-  if (appWindow && !appWindow.isDestroyed()) appWindow.close();
-  const window = new BrowserWindow({
-    width: 1440,
-    height: 960,
-    minWidth: 900,
-    minHeight: 650,
-    title: "نقش‌نگار",
-    backgroundColor: "#f5f6fb",
-    webPreferences: {
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-    },
-  });
-  appWindow = window;
-  window.webContents.setWindowOpenHandler(({ url: target }) => {
-    try {
-      if (new URL(target).protocol === "https:") shell.openExternal(target);
-    } catch {}
-    return { action: "deny" };
-  });
-  window.webContents.on("will-navigate", (event, target) => {
-    if (target === url || target.startsWith(`${url}/`)) return;
-    event.preventDefault();
-    try {
-      if (new URL(target).protocol === "https:") shell.openExternal(target);
-    } catch {}
-  });
-  window.loadURL(url);
-  window.on("closed", () => {
-    if (appWindow === window) appWindow = undefined;
-  });
-}
-
 function showInitialPassword() {
-  if (!bootstrapPassword) return;
   dialog
     .showMessageBox({
       type: "info",
-      title: "حساب مدیر محلی",
-      message: "رمز آغازین مدیر این دستگاه",
-      detail: `نام کاربری: admin\nرمز: ${bootstrapPassword}`,
+      title: "اطلاعات ورود محلی",
+      message: "حساب‌های ورود نقش‌نگار",
+      detail: `مدیر: admin\nرمز: ${bootstrapPassword}\n\nطراح: demo\nرمز: ${bootstrapPassword}`,
       buttons: ["کپی رمز", "بستن"],
       defaultId: 1,
       cancelId: 1,
@@ -259,7 +165,7 @@ function installMenu() {
       {
         label: "نقش‌نگار",
         submenu: [
-          { label: "نمایش رمز آغازین مدیر", click: showInitialPassword },
+          { label: "نمایش اطلاعات ورود", click: showInitialPassword },
           { type: "separator" },
           { role: "quit", label: "خروج" },
         ],
@@ -282,9 +188,7 @@ app.whenReady().then(async () => {
   app.setAppUserModelId("com.rolenegar.studio");
   installMenu();
   try {
-    getBootstrapPassword();
     const url = await startBackend();
-    await showBootstrapNotice();
     showAppWindow(url);
   } catch (error) {
     recordStartupError(error);

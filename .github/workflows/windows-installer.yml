@@ -82,7 +82,7 @@ jobs:
           $notes = @'
           Standalone Windows x64 installer for RoleNegar Studio.
 
-          The installer contains the desktop UI and local API. Projects and uploaded files are stored in the current Windows user's local application data; encrypted project/provider state and Windows-protected initial administrator credentials remain on this device. No demo projects or seeded design data are created. AI generation requires the user to configure and verify an OpenAI-compatible provider from the in-app administrator panel; provider network access is required for those AI operations.
+          The installer contains the desktop UI and local API. Projects and uploaded files are stored in the current Windows user's local application data; local state is encrypted on this device. The preset local accounts are admin (administrator) and demo (designer), both using password 123456789. No demo projects or seeded design data are created. AI generation requires the user to configure and verify an OpenAI-compatible provider from the in-app administrator panel; provider network access is required for those AI operations.
 
           This build is unsigned; Windows SmartScreen may show a publisher warning. The workflow runs automated tests and starts the installed app, then verifies its bundled UI and loopback API health before publishing this prerelease.
           '@
