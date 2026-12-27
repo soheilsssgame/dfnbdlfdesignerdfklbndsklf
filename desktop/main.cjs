@@ -2,7 +2,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const net = require("node:net");
-const { spawn } = require("node:child_process");
+const { pathToFileURL } = require("node:url");
 const {
   app,
   BrowserWindow,
@@ -18,7 +18,7 @@ const singleInstance = app.requestSingleInstanceLock();
 if (!singleInstance) app.quit();
 
 let appWindow;
-let backend;
+let backendModule;
 let backendUrl = "";
 let bootstrapPassword = "";
 let firstRun = false;
@@ -105,60 +105,36 @@ async function startBackend() {
   if (!fs.existsSync(script))
     throw new Error("فایل‌های backend همراه برنامه نصب نشده‌اند.");
   fs.mkdirSync(dataDirectory(), { recursive: true });
-  backend = spawn(process.execPath, [script], {
-    cwd: path.dirname(script),
-    windowsHide: true,
-    stdio: "ignore",
-    env: {
-      ...process.env,
-      ELECTRON_RUN_AS_NODE: "1",
-      ROLNEGAR_DESKTOP_LOCAL: "true",
-      ROLNEGAR_DATA_DIR: dataDirectory(),
-      ADMIN_PASSWORD: getBootstrapPassword(),
-      API_HOST: "127.0.0.1",
-      API_PORT: String(port),
-      APP_BASE_URL: backendUrl,
-      NODE_ENV: "production",
-      DATABASE_URL: "",
-      OIDC_ISSUER: "",
-      OIDC_CLIENT_ID: "",
-      OIDC_CLIENT_SECRET: "",
-      OIDC_WORKSPACE_CLAIM: "",
-      WORKSPACE_ID: "",
-      S3_ENDPOINT: "",
-      S3_ACCESS_KEY: "",
-      S3_SECRET_KEY: "",
-      S3_BUCKET: "",
-      AI_API_KEY: "",
-      AI_MODEL: "",
-      AI_BASE_URL: "",
-      AI_PROVIDER_NAME: "",
-      DEMO_PASSWORD: "",
-    },
+  Object.assign(process.env, {
+    ROLNEGAR_DESKTOP_LOCAL: "true",
+    ROLNEGAR_DATA_DIR: dataDirectory(),
+    ADMIN_PASSWORD: getBootstrapPassword(),
+    API_HOST: "127.0.0.1",
+    API_PORT: String(port),
+    APP_BASE_URL: backendUrl,
+    NODE_ENV: "production",
+    DATABASE_URL: "",
+    OIDC_ISSUER: "",
+    OIDC_CLIENT_ID: "",
+    OIDC_CLIENT_SECRET: "",
+    OIDC_WORKSPACE_CLAIM: "",
+    WORKSPACE_ID: "",
+    S3_ENDPOINT: "",
+    S3_ACCESS_KEY: "",
+    S3_SECRET_KEY: "",
+    S3_BUCKET: "",
+    AI_API_KEY: "",
+    AI_MODEL: "",
+    AI_BASE_URL: "",
+    AI_PROVIDER_NAME: "",
+    AI_VISION_ENABLED: "false",
+    OCR_SERVICE_URL: "",
+    OCR_SHARED_TOKEN: "",
+    DEMO_AUTH_ENABLED: "false",
+    DEMO_PASSWORD: "",
   });
-  backend.once("error", (error) => {
-    recordStartupError(error);
-    if (!appWindow)
-      showStartupError(`راه‌اندازی backend ناموفق بود: ${error.message}`);
-  });
-  backend.once("exit", (code) => {
-    recordStartupError(
-      new Error(`Backend child exited with code ${code ?? "unknown"}.`),
-    );
-    try {
-      fs.unlinkSync(path.join(userData(), "backend-ready.json"));
-    } catch {}
-    if (appWindow && !appWindow.isDestroyed()) {
-      appWindow.close();
-      appWindow = undefined;
-      showStartupError(
-        `سرویس محلی متوقف شد (${code ?? "بدون کد خروج"}). برنامه را دوباره اجرا کن.`,
-      );
-    }
-  });
+  backendModule = await import(pathToFileURL(script).href);
   for (let attempt = 0; attempt < 100; attempt++) {
-    if (backend.exitCode !== null)
-      throw new Error("سرویس محلی پیش از آماده‌شدن متوقف شد.");
     try {
       const response = await electronNet.fetch(`${backendUrl}/api/health`, {
         signal: AbortSignal.timeout(700),
@@ -322,7 +298,10 @@ app.on("before-quit", () => {
   try {
     fs.unlinkSync(path.join(userData(), "backend-ready.json"));
   } catch {}
-  if (backend && backend.exitCode === null) backend.kill();
+  if (backendModule?.server?.listening) {
+    backendModule.server.close();
+    backendModule.server.closeAllConnections();
+  }
 });
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();

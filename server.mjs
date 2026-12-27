@@ -2844,7 +2844,7 @@ const sessionCleanupTimer = pool
     }, 5 * 60_000).unref()
   : null;
 
-const server = createServer((req, res) => {
+export const server = createServer((req, res) => {
   const pathname = new URL(
     req.url,
     process.env.APP_BASE_URL || "http://localhost",
