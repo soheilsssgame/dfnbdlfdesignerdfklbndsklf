@@ -73,12 +73,14 @@
       "dist/**/*",
       "server.mjs",
       "server/**/*",
+      "shared/**/*",
       "approved-design-memory.mjs",
       "package.json"
     ],
     "asarUnpack": [
       "server.mjs",
       "server/**/*",
+      "shared/**/*",
       "approved-design-memory.mjs",
       "dist/**/*",
       "node_modules/**/*"
