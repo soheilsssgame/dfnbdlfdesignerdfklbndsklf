@@ -2733,3 +2733,48 @@ button:disabled {
   background: #e4f8ef;
   color: #13704f;
 }
+
+.provider-image-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 13px 14px;
+  border: 1px solid #d9dff0;
+  border-radius: 12px;
+  background: #f7f8fc;
+}
+.provider-image-toggle input {
+  width: 17px;
+  height: 17px;
+  margin: 2px 0 0;
+  accent-color: #273975;
+}
+.provider-image-toggle span {
+  display: grid;
+  gap: 4px;
+}
+.provider-image-toggle b {
+  font-size: 13px;
+}
+.provider-image-toggle small,
+.admin-form-hint {
+  color: #667085;
+  font-size: 11px;
+  line-height: 1.7;
+}
+.admin-form-hint {
+  display: block;
+}
+.image-generate-button {
+  border: 1px solid #d7dced !important;
+  white-space: nowrap;
+}
+.provider-list-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.provider-list-heading h2 {
+  margin: 0;
+}

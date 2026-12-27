@@ -10,6 +10,7 @@ const emptyState = () => ({
   providers: [],
   usage: [],
   activeProviderId: null,
+  activeImageProviderId: null,
 });
 
 export async function createLocalStore(root) {

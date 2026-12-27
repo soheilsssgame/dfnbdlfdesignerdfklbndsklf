@@ -16,6 +16,8 @@ test("local demo/admin login, role isolation, and server-only provider keys", as
       API_HOST: "127.0.0.1",
       API_PORT: String(port),
       APP_BASE_URL: `http://127.0.0.1:${port}`,
+      NODE_OPTIONS:
+        `${process.env.NODE_OPTIONS || ""} --import=${resolve(root, "test/mock-provider-fetch.mjs")}`.trim(),
     },
     stdio: "ignore",
   });
@@ -46,10 +48,19 @@ test("local demo/admin login, role isolation, and server-only provider keys", as
     "x-csrf-token": admin.body.csrfToken,
     "content-type": "application/json",
   };
+  const initialOverviewResponse = await fetch(`${base}/api/admin/overview`, {
+    headers: adminHeaders,
+  });
+  assert.equal(initialOverviewResponse.status, 200);
+  const initialOverview = await initialOverviewResponse.json();
   assert.equal(
-    (await fetch(`${base}/api/admin/overview`, { headers: adminHeaders }))
-      .status,
-    200,
+    initialOverview.presets.find((preset) => preset.id === "tokenrouter")
+      .baseUrl,
+    "https://tokerouter.com/v1",
+  );
+  assert.equal(
+    initialOverview.presets.find((preset) => preset.id === "gapgpt").baseUrl,
+    "https://gapgpt.ir/v1",
   );
   const save = await fetch(`${base}/api/admin/providers`, {
     method: "POST",
@@ -60,26 +71,90 @@ test("local demo/admin login, role isolation, and server-only provider keys", as
       model: "gpt-test",
     }),
   });
-  assert.equal(save.status, 200);
-  const saveBody = await save.json();
+  assert.equal(save.status, 400);
+  assert.match((await save.json()).error, /ابتدا.*مدل‌ها را دریافت/);
+  const overviewAfterRejectedSave = await fetch(`${base}/api/admin/overview`, {
+    headers: adminHeaders,
+  }).then((r) => r.json());
   assert.equal(
-    JSON.stringify(saveBody).includes("server-secret-test"),
+    overviewAfterRejectedSave.providers.length,
+    0,
+    "provider cannot be persisted before its model list was fetched",
+  );
+  const imageSetup = {
+    presetId: "custom",
+    name: "Mock image provider",
+    baseUrl: "https://mock-provider.example/v1",
+    modelsPath: "/models",
+    imagePath: "/images/generations",
+    apiKey: "server-secret-test",
+    imageGeneration: true,
+  };
+  const fetchedModelsResponse = await fetch(
+    `${base}/api/admin/providers/models`,
+    {
+      method: "POST",
+      headers: adminHeaders,
+      body: JSON.stringify(imageSetup),
+    },
+  );
+  assert.equal(fetchedModelsResponse.status, 200);
+  const fetchedModels = await fetchedModelsResponse.json();
+  assert.deepEqual(fetchedModels.models, ["mock-image-1", "mock-chat-1"]);
+  const savedImageProviderResponse = await fetch(
+    `${base}/api/admin/providers`,
+    {
+      method: "POST",
+      headers: adminHeaders,
+      body: JSON.stringify({
+        ...imageSetup,
+        model: "mock-image-1",
+        modelsToken: fetchedModels.modelsToken,
+      }),
+    },
+  );
+  assert.equal(savedImageProviderResponse.status, 200);
+  const savedImageProvider = (await savedImageProviderResponse.json()).provider;
+  assert.equal(
+    JSON.stringify(savedImageProvider).includes("server-secret-test"),
     false,
-    "API key is not sent back to the browser",
   );
-  const active = await fetch(
-    `${base}/api/admin/providers/${encodeURIComponent(saveBody.provider.id)}/activate`,
-    { method: "POST", headers: adminHeaders, body: JSON.stringify({}) },
+  const imageProviderTest = await fetch(
+    `${base}/api/admin/providers/${encodeURIComponent(savedImageProvider.id)}/test`,
+    {
+      method: "POST",
+      headers: adminHeaders,
+      body: JSON.stringify({ model: "mock-image-1", prompt: "آزمون تصویر" }),
+    },
+  );
+  assert.equal(imageProviderTest.status, 200);
+  assert.match(
+    (await imageProviderTest.json()).text,
+    /تولید آزمایشی تصویر موفق/,
+  );
+  const imageProviderActivation = await fetch(
+    `${base}/api/admin/providers/${encodeURIComponent(savedImageProvider.id)}/activate`,
+    {
+      method: "POST",
+      headers: adminHeaders,
+      body: JSON.stringify({ purpose: "image" }),
+    },
+  );
+  assert.equal(imageProviderActivation.status, 200);
+  const healthAfterImageSetup = await fetch(`${base}/api/health`).then((r) =>
+    r.json(),
   );
   assert.equal(
-    active.status,
-    400,
-    "unverified provider cannot be marked ready for app requests",
+    healthAfterImageSetup.modelConfigured,
+    false,
+    "image model does not replace the general chat provider",
   );
+  assert.equal(healthAfterImageSetup.imageModelConfigured, true);
+  assert.equal(healthAfterImageSetup.imageModel, "mock-image-1");
   assert.equal(
     (await fetch(`${base}/api/health`).then((r) => r.json())).modelConfigured,
     false,
-    "a saved key/model alone is not reported as a verified connection",
+    "image-only provider does not turn on general chat",
   );
   const createUser = await fetch(`${base}/api/admin/users`, {
     method: "POST",

@@ -1606,3 +1606,14 @@
 .auth-shell {
   overflow: auto;
 }
+
+.chat-generated-image {
+  display: block;
+  width: min(100%, 560px);
+  max-height: 520px;
+  margin-top: 12px;
+  border: 1px solid #e2e6f0;
+  border-radius: 12px;
+  object-fit: contain;
+  background: #fff;
+}
