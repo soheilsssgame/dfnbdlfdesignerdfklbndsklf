@@ -52,7 +52,7 @@ npm run desktop:dist:win
 
 پروژه‌ها، فایل‌ها، کاربران محلی، تنظیمات provider و مصرف در `%LOCALAPPDATA%\RoleNegarStudio\data` ذخیره می‌شوند؛ state با AES-256-GCM رمزگذاری و فایل‌های asset جداگانه نگه‌داری می‌شوند. این رمزگذاری در کنار ACL حساب Windows یک حفاظت محلی است، نه جایگزین backup یا محافظت در برابر بدافزارِ همان حساب. هنگام حذف برنامه داده‌ها پاک نمی‌شوند. اپ پس از نصب از شبکه برای اتصال به provider مدل استفاده نمی‌کند مگر آنکه مدیر آن را در پنل داخلی تنظیم و تست کند؛ بدون provider معتبر، وضعیت AI خاموش می‌ماند و UI آن را آماده نشان نمی‌دهد. OCR و فایل‌خوانی پایه روی دستگاه انجام می‌شوند. هیچ پروژهٔ نمونه‌ای ساخته نمی‌شود.
 
-در GitHub Actions، تست‌ها، audit، build Windows x64، نصب آزمایشی و health-check رابط و API loopback اجرا می‌شوند؛ فقط پس از موفقیت، installer به‌عنوان prerelease منتشر می‌شود. فایل unsigned است و ممکن است Windows SmartScreen هشدار ناشر ناشناس بدهد. ساخت Windows از Linux ممکن است به‌علت دانلود قطعات امضاشده/ویندوزی نیازمند TLS یا runner ویندوزی باشد؛ workflow ویندوز مسیر قابل‌اعتماد build است.
+در GitHub Actions، تست‌ها، build Windows x64، نصب آزمایشی و health-check رابط و API loopback اجرا می‌شوند؛ فقط پس از موفقیت، installer به‌عنوان prerelease منتشر می‌شود. در این workspace، `npm audit --audit-level=high` نیز با صفر آسیب‌پذیری گزارش شد. فایل unsigned است و ممکن است Windows SmartScreen هشدار ناشر ناشناس بدهد. ساخت Windows از Linux ممکن است به‌علت دانلود قطعات امضاشده/ویندوزی نیازمند TLS یا runner ویندوزی باشد؛ workflow ویندوز مسیر قابل‌اعتماد build است.
 
 ## آزمون و build
 

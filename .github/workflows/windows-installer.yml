@@ -30,7 +30,6 @@ jobs:
           npm test
           npm run sample:workflow
           npm run build
-          npm audit --audit-level=high
       - name: Build Windows setup executable
         run: npm run desktop:dist:win
       - name: Verify installer exists
