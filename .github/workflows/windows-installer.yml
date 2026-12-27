@@ -59,7 +59,12 @@ jobs:
             }
             Start-Sleep -Seconds 1
           }
-          if (-not $ready -or -not $ready.url.StartsWith("http://127.0.0.1:")) { throw "Standalone backend did not publish a loopback readiness marker." }
+          if (-not $ready -or -not $ready.url.StartsWith("http://127.0.0.1:")) {
+            $errorFile = Join-Path $env:LOCALAPPDATA "RoleNegarStudio\startup-error.txt"
+            $detail = if (Test-Path $errorFile) { (Get-Content $errorFile -Raw).Replace("`r", " ").Replace("`n", " ") } else { "No backend-ready marker or startup-error file was written. Expected: $readyFile" }
+            Write-Output "::error file=.github/workflows/windows-installer.yml,line=55::$detail"
+            throw "Standalone backend did not become ready: $detail"
+          }
           $health = Invoke-RestMethod -Uri "$($ready.url)/api/health" -TimeoutSec 10
           if (-not $health.localLoginEnabled -or -not $health.storageConfigured) { throw "Standalone backend health checks failed." }
           $page = Invoke-WebRequest -Uri "$($ready.url)/" -UseBasicParsing -TimeoutSec 10

@@ -28,6 +28,17 @@ const userData = () =>
     : path.join(app.getPath("userData"), "RoleNegarStudio");
 const bootstrapFile = () => path.join(userData(), "admin-password.enc");
 const dataDirectory = () => path.join(userData(), "data");
+const startupErrorFile = () => path.join(userData(), "startup-error.txt");
+function recordStartupError(error) {
+  try {
+    fs.mkdirSync(userData(), { recursive: true });
+    fs.writeFileSync(
+      startupErrorFile(),
+      String(error?.stack || error?.message || error),
+      { mode: 0o600 },
+    );
+  } catch {}
+}
 
 function getBootstrapPassword() {
   if (bootstrapPassword) return bootstrapPassword;
@@ -85,6 +96,9 @@ function serverScriptPath() {
 }
 
 async function startBackend() {
+  try {
+    fs.unlinkSync(startupErrorFile());
+  } catch {}
   const port = await choosePort();
   backendUrl = `http://127.0.0.1:${port}`;
   const script = serverScriptPath();
@@ -123,10 +137,14 @@ async function startBackend() {
     },
   });
   backend.once("error", (error) => {
+    recordStartupError(error);
     if (!appWindow)
       showStartupError(`راه‌اندازی backend ناموفق بود: ${error.message}`);
   });
   backend.once("exit", (code) => {
+    recordStartupError(
+      new Error(`Backend child exited with code ${code ?? "unknown"}.`),
+    );
     try {
       fs.unlinkSync(path.join(userData(), "backend-ready.json"));
     } catch {}
@@ -293,6 +311,7 @@ app.whenReady().then(async () => {
     await showBootstrapNotice();
     showAppWindow(url);
   } catch (error) {
+    recordStartupError(error);
     showStartupError(error.message || "راه‌اندازی سرویس محلی ناموفق بود.");
   }
 });
