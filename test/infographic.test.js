@@ -12,15 +12,11 @@ import {
 } from "../src/visualRenderers.js";
 
 registerFont({
-  fontFamily: "Vazirmatn Variable",
-  name: "Vazirmatn",
-  baseUrl: "",
-  fontWeight: {
-    regular: "/infographic-fonts/result.css",
-    bold: "/infographic-fonts/result.css",
-  },
+  fontFamily: "sans-serif",
+  name: "System sans-serif",
+  fontWeight: {},
 });
-setDefaultFont("Vazirmatn Variable");
+setDefaultFont("sans-serif");
 
 test("infographic planning preserves list content and generates a curated visual spec", () => {
   const spec = createInfographicSpec({
@@ -100,7 +96,10 @@ test("ECharts option contains only source-table values and rejects invented empt
   });
   assert.deepEqual(option.series[0].data, [12, 18]);
   assert.deepEqual(option.xAxis.data, ["بهار", "تابستان"]);
-  assert.throws(() => buildNumericChartOption({ values: [] }), /دست‌کم دو مقدار/);
+  assert.throws(
+    () => buildNumericChartOption({ values: [] }),
+    /دست‌کم دو مقدار/,
+  );
 });
 
 test("numeric chart layout requires at least two values from a source table", () => {
@@ -189,9 +188,7 @@ test("AntV SVG renderer produces local RTL-compatible infographic markup for eac
       themeConfig: {
         colorBg: "#FFFFFF",
         colorPrimary: "#273975",
-        base: {
-          text: { "font-family": "Vazirmatn Variable" },
-        },
+        base: {},
       },
     });
     assert.match(svg, /<svg[\s>]/);

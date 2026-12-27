@@ -59,7 +59,7 @@ test("resume PDF profile drives the screen, print, and HTML document layout", ()
     },
     {},
     "",
-    { arabic: "data:font/woff2;base64,YWJj" },
+    { yekanBakh: "data:font/woff2;base64,YWJj" },
   );
   assert.match(html, /grid-template-columns:36% 64%/);
   assert.match(html, /background:#C8D8D0/);
@@ -70,10 +70,11 @@ test("resume PDF profile drives the screen, print, and HTML document layout", ()
   assert.match(html, /سارا نمونه/);
   assert.match(html, /طراحی تجربه کاربر/);
   assert.match(html, /@media print/);
-  assert.match(html, /@font-face/);
+  assert.match(html, /font-family:sans-serif/);
+  assert.doesNotMatch(html, /@font-face/);
 });
 
-test("non-resume HTML inherits the extracted template palette and embeds uploaded fonts", () => {
+test("standalone HTML follows the font requested for this project, not the app font", () => {
   const profile = {
     background: "#C8D8D0",
     primary: "#104818",
@@ -97,12 +98,15 @@ test("non-resume HTML inherits the extracted template palette and embeds uploade
       customFontData: font,
       customFontFormat: "woff2",
     },
+    "",
+    { yekanBakh: font },
   );
   assert.match(html, /--brand-primary:#104818/);
   assert.match(html, /--brand-accent:#00A038/);
   assert.match(html, /--brand-surface:#C8D8D0/);
-  assert.match(html, /font-family:"فونت آزمایشی"/);
   assert.match(html, /--brand-font:"فونت آزمایشی"/);
+  assert.doesNotMatch(html, /@font-face/);
+  assert.match(html, /فونت آزمایشی/);
 });
 
 test("proposal exports use a multi-page vector design with editable sections and no raster cover", () => {
@@ -214,13 +218,31 @@ Transfer source files.`,
   assert.doesNotMatch(html, /class="cover-meta"/);
 });
 
+test("cover co-brand lockup keeps both organizations visible at the top", () => {
+  const html = buildBrandedHtml(
+    { docTitle: "پیشنهاد هم‌مسیری", content: "# بررسی\nگزارش", references: [] },
+    {
+      name: "آرون",
+      clientName: "رایتل",
+      tagline: "همراه تخصصی روابط عمومی",
+    },
+  );
+  assert.ok(html.includes('class="cover-brand-pair"'));
+  assert.ok(html.includes('<strong class="brand-wordmark">آرون</strong>'));
+  assert.ok(html.includes('<strong class="client-wordmark">رایتل</strong>'));
+  assert.ok(html.includes('class="brand-pair-inline"'));
+  assert.ok(
+    html.includes('<strong class="inline-client-wordmark">رایتل</strong>'),
+  );
+});
+
 test("unsafe identity values fall back and TXT retains brand text", () => {
   const tokens = brandTokens({
     font: "<script>",
     colors: [{ id: "primary", value: "red;background:url(x)" }],
   });
   assert.equal(tokens.primary, "#273975");
-  assert.equal(tokens.font, "Vazirmatn");
+  assert.equal(tokens.font, "");
   assert.equal(
     buildBrandedText(
       { docTitle: "سند", subtitle: "شرح", content: "متن" },
@@ -250,15 +272,14 @@ test("Markdown semantics keep numbered steps, quotations, code, and safe links d
   assert.match(html, /href="https:\/\/example\.com" rel="noopener noreferrer"/);
 });
 
-test("standalone HTML embeds Vazirmatn font files when selected", () => {
+test("standalone HTML keeps a specifically requested font name without overriding it", () => {
   const font = "data:font/woff2;base64,d29mZg==";
   const html = buildBrandedHtml(
     { docTitle: "سند", content: "متن" },
     { font: "Vazirmatn" },
     "",
-    { arabic: font, latin: font, latinExt: font },
+    { yekanBakh: font },
   );
-  assert.match(html, /font-family:'Vazirmatn Variable'/);
-  assert.match(html, /@font-face/);
-  assert.match(html, /--brand-font:"Vazirmatn Variable"/);
+  assert.match(html, /--brand-font:"Vazirmatn"/);
+  assert.doesNotMatch(html, /@font-face/);
 });

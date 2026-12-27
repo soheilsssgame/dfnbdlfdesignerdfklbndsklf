@@ -1,8 +1,4 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import "@fontsource-variable/vazirmatn";
-import vazirmatnArabic from "@fontsource-variable/vazirmatn/files/vazirmatn-arabic-wght-normal.woff2?inline";
-import vazirmatnLatin from "@fontsource-variable/vazirmatn/files/vazirmatn-latin-wght-normal.woff2?inline";
-import vazirmatnLatinExt from "@fontsource-variable/vazirmatn/files/vazirmatn-latin-ext-wght-normal.woff2?inline";
 import { createRoot } from "react-dom/client";
 import { buildApprovedDesignMemory } from "../approved-design-memory.mjs";
 import { DEFAULT_DESIGN_INSTRUCTION } from "../shared/design-brief.mjs";
@@ -17,6 +13,11 @@ import {
   FileText,
   Image,
   LoaderCircle,
+  Eye,
+  EyeOff,
+  LockKeyhole,
+  UserRound,
+  ArrowLeft,
   LogOut,
   MessageSquareText,
   Paperclip,
@@ -35,22 +36,16 @@ import "./preview.css";
 import "./chat.css";
 import "./chat-grounding.css";
 import "./brand.css";
+import "./workspace-polish.css";
 import {
   brandTokens,
   buildBrandedHtml,
   buildBrandedText,
 } from "./documentExport.js";
 
-const embeddedFonts = {
-  arabic: vazirmatnArabic,
-  latin: vazirmatnLatin,
-  latinExt: vazirmatnLatinExt,
-};
-
 const defaultDesign = {
   name: "",
   tagline: "",
-  font: "Vazirmatn",
   tone: "حرفه‌ای و صمیمی",
   notes: "",
   colors: [
@@ -61,6 +56,7 @@ const defaultDesign = {
     { id: "ink", name: "متن اصلی", value: "#252B40" },
   ],
 };
+
 function applyPdfTemplatePalette(design, extractedText) {
   const match = extractedText?.match(/\[rolenegar-template-style:(\{.*\})\]/);
   if (!match) return design;
@@ -120,6 +116,7 @@ function App() {
   const [authPhase, setAuthPhase] = useState("loading");
   const [authMessage, setAuthMessage] = useState("");
   const [health, setHealth] = useState(null);
+  const [demoMode, setDemoMode] = useState(false);
   const [section, setSection] = useState("chat");
   const [editorMode, setEditorMode] = useState("preview");
   const [prompt, setPrompt] = useState("");
@@ -156,6 +153,11 @@ function App() {
     const safeMethod = ["GET", "HEAD", "OPTIONS"].includes(
       method.toUpperCase(),
     );
+    if (demoMode && !safeMethod)
+      throw apiFailure(
+        "حالت پیش‌نمایش محلی اجازهٔ تغییر یا ذخیرهٔ داده را نمی‌دهد.",
+        403,
+      );
     if (!safeMethod && csrfToken) requestHeaders["x-csrf-token"] = csrfToken;
     const isForm = typeof FormData !== "undefined" && body instanceof FormData;
     const isFile = typeof File !== "undefined" && body instanceof File;
@@ -227,6 +229,18 @@ function App() {
         }
         setSession(authData);
         setCsrfToken(authData.csrfToken);
+        if (authData.role === "admin" && authData.local) {
+          setAuthPhase("admin");
+          return;
+        }
+        if (authData.local) {
+          setDemoMode(true);
+          projectBaseline.current.clear();
+          setProjects([]);
+          setActiveId(null);
+          setAuthPhase("ready");
+          return;
+        }
         const projectResponse = await fetch("/api/projects", {
           credentials: "same-origin",
           cache: "no-store",
@@ -283,6 +297,7 @@ function App() {
   }, []);
 
   const persistProject = (project) => {
+    if (demoMode || session?.role === "viewer") return Promise.resolve();
     const signature = projectSignature(project);
     clearTimeout(saveTimers.current.get(project.id));
     saveTimers.current.delete(project.id);
@@ -315,7 +330,7 @@ function App() {
   };
 
   useEffect(() => {
-    if (authPhase !== "ready") return;
+    if (authPhase !== "ready" || demoMode || session?.role === "viewer") return;
     for (const project of projects) {
       if (projectBaseline.current.get(project.id) === projectSignature(project))
         continue;
@@ -326,7 +341,7 @@ function App() {
       }, 500);
       saveTimers.current.set(project.id, timer);
     }
-  }, [projects, authPhase]);
+  }, [projects, authPhase, demoMode, session?.role]);
 
   useEffect(() => {
     if (!notice) return;
@@ -335,7 +350,7 @@ function App() {
   }, [notice]);
 
   const patch = (updates, track = false) => {
-    if (!active) return;
+    if (!active || session?.role === "viewer") return;
     if (track)
       setHistory((previous) => [...previous.slice(-19), { ...active }]);
     setFuture([]);
@@ -348,7 +363,7 @@ function App() {
     );
   };
   const setMessages = (update) => {
-    if (!activeId) return;
+    if (!activeId || session?.role === "viewer") return;
     setProjects((previous) =>
       previous.map((project) => {
         if (project.id !== activeId) return project;
@@ -774,7 +789,7 @@ function App() {
   const composeTemplateArtwork = async (
     artwork,
     lines,
-    fontFamily = "Vazirmatn",
+    fontFamily = "",
     role = "cover",
     logoData = "",
     logoPosition = "top-right",
@@ -785,6 +800,7 @@ function App() {
       artwork = { ...artwork, textSlots: [] };
     if (!artwork.textSlots.length && !(role === "cover" && logoData))
       return artwork;
+    if (fontFamily) await document.fonts.load(`600 16px "${fontFamily}"`);
     const image = new window.Image();
     image.src = artwork.dataUrl;
     await new Promise((resolve, reject) => {
@@ -831,7 +847,7 @@ function App() {
         ? target.color
         : "#FFFFFF";
       while (size > 18) {
-        context.font = `600 ${size}px "${fontFamily}", Tahoma, Arial, sans-serif`;
+        context.font = `600 ${size}px ${fontFamily ? `"${fontFamily}", ` : ""}sans-serif`;
         if (context.measureText(text).width <= maxWidth) break;
         size *= 0.92;
       }
@@ -922,7 +938,7 @@ function App() {
             artwork = await composeTemplateArtwork(
               artwork,
               lines,
-              design.font || "Vazirmatn",
+              design.font || "",
               role,
               logoData,
               design.templateProfile?.logoPosition || "top-right",
@@ -1003,6 +1019,7 @@ function App() {
       const baseDesign = active.design || defaultDesign;
       const activeDesign = {
         ...baseDesign,
+        font: baseDesign.font,
         ...(await loadTemplateArtwork(active, baseDesign, logoData)),
       };
       const doc = await createWordDocument(
@@ -1128,8 +1145,8 @@ function App() {
       pptx.subject = active.subtitle || "";
       pptx.title = active.docTitle || "Presentation";
       pptx.theme = {
-        headFontFace: "Vazirmatn",
-        bodyFontFace: "Vazirmatn",
+        headFontFace: active.design?.font || undefined,
+        bodyFontFace: active.design?.font || undefined,
         lang: "fa-IR",
       };
       const sections = [];
@@ -1302,7 +1319,7 @@ function App() {
           y: slideHeight * 0.035,
           w: logoSize ? slideWidth * 0.76 : slideWidth * 0.89,
           h: slideHeight * 0.045,
-          fontFace: "Vazirmatn",
+          fontFace: active.design?.font || undefined,
           fontSize: 9,
           color: colors.surface.replace("#", ""),
           align: "right",
@@ -1318,7 +1335,7 @@ function App() {
         y: slideHeight * 0.34,
         w: slideWidth * 0.82,
         h: slideHeight * 0.19,
-        fontFace: "Vazirmatn",
+        fontFace: active.design?.font || undefined,
         fontSize: orientation === "portrait" ? 30 : 34,
         bold: true,
         color: (artwork.cover ? colors.ink : colors.surface).replace("#", ""),
@@ -1332,7 +1349,7 @@ function App() {
         y: slideHeight * 0.55,
         w: slideWidth * 0.82,
         h: slideHeight * 0.1,
-        fontFace: "Vazirmatn",
+        fontFace: active.design?.font || undefined,
         fontSize: 17,
         color: (artwork.cover ? colors.ink : colors.secondary).replace("#", ""),
         align: "right",
@@ -1356,7 +1373,7 @@ function App() {
           y: slideHeight * 0.15,
           w: slideWidth * 0.86,
           h: slideHeight * 0.12,
-          fontFace: "Vazirmatn",
+          fontFace: active.design?.font || undefined,
           fontSize: orientation === "portrait" ? 22 : 25,
           bold: true,
           color: (artwork.body ? colors.ink : colors.surface).replace("#", ""),
@@ -1369,7 +1386,7 @@ function App() {
           y: slideHeight * 0.31,
           w: slideWidth * 0.84,
           h: slideHeight * 0.56,
-          fontFace: "Vazirmatn",
+          fontFace: active.design?.font || undefined,
           fontSize: 16,
           color: (artwork.body ? colors.ink : colors.surface).replace("#", ""),
           align: "right",
@@ -1385,7 +1402,7 @@ function App() {
           y: slideHeight * 0.9,
           w: slideWidth * 0.07,
           h: slideHeight * 0.05,
-          fontFace: "Vazirmatn",
+          fontFace: active.design?.font || undefined,
           fontSize: 11,
           color: colors.accent.replace("#", ""),
           align: "right",
@@ -1405,14 +1422,10 @@ function App() {
       const baseDesign = active.design || defaultDesign;
       const activeDesign = {
         ...baseDesign,
+        font: baseDesign.font,
         ...(await loadTemplateArtwork(active, baseDesign, logoData)),
       };
-      const html = buildBrandedHtml(
-        active,
-        activeDesign,
-        logoData,
-        embeddedFonts,
-      );
+      const html = buildBrandedHtml(active, activeDesign, logoData);
       downloadBlob(
         new Blob([html], { type: "text/html;charset=utf-8" }),
         `${safeName(active.docTitle)}.html`,
@@ -1434,14 +1447,10 @@ function App() {
       const baseDesign = active.design || defaultDesign;
       const activeDesign = {
         ...baseDesign,
+        font: baseDesign.font,
         ...(await loadTemplateArtwork(active, baseDesign, logoData)),
       };
-      const html = buildBrandedHtml(
-        active,
-        activeDesign,
-        logoData,
-        embeddedFonts,
-      );
+      const html = buildBrandedHtml(active, activeDesign, logoData);
       printWindow.addEventListener(
         "load",
         () => {
@@ -1460,6 +1469,14 @@ function App() {
       setNotice(`آماده‌سازی چاپ انجام نشد: ${error.message}`);
     }
   };
+
+  if (authPhase === "admin")
+    return (
+      <AdminConsole
+        csrfToken={csrfToken}
+        onLogout={() => window.location.reload()}
+      />
+    );
 
   if (authPhase !== "ready") {
     return (
@@ -1487,7 +1504,12 @@ function App() {
         <button
           className="new-doc-button"
           onClick={() => newProject()}
-          disabled={session.role === "viewer"}
+          disabled={session.role === "viewer" || demoMode}
+          title={
+            demoMode
+              ? "ایجاد گفتگوی پایدار پس از اتصال فضای کاری فعال می‌شود"
+              : "گفتگوی تازه"
+          }
         >
           <Plus size={18} />
           <span>گفتگوی تازه</span>
@@ -1520,13 +1542,19 @@ function App() {
           <span>گفتگوهای اخیر</span>
           <button
             onClick={() => newProject()}
-            title="ساخت گفتگو"
-            disabled={session.role === "viewer"}
+            title={demoMode ? "با اتصال فضای کاری فعال می‌شود" : "ساخت گفتگو"}
+            disabled={session.role === "viewer" || demoMode}
           >
             <Plus size={15} />
           </button>
         </div>
         <div className="project-list">
+          {!projects.length && (
+            <div className="project-list-empty">
+              <FileText size={17} />
+              <span>هنوز گفتگویی ندارید</span>
+            </div>
+          )}
           {projects.map((p) => (
             <div
               className={`project-row ${p.id === activeId ? "active" : ""}`}
@@ -1563,7 +1591,7 @@ function App() {
         <div className="sidebar-bottom">
           <div className="privacy-small">
             <ShieldCheck size={14} />
-            <span>فضای کاری سازمانی</span>
+            <span>{demoMode ? "پیش‌نمایش محلی" : "فضای کاری سازمانی"}</span>
           </div>
         </div>
       </aside>
@@ -1600,6 +1628,8 @@ function App() {
                   <LoaderCircle size={12} />
                 ) : saveError ? (
                   <X size={12} />
+                ) : demoMode ? (
+                  <ShieldCheck size={12} />
                 ) : (
                   <Check size={12} />
                 )}
@@ -1608,36 +1638,87 @@ function App() {
                 ? "در حال ذخیره"
                 : saveError
                   ? "ذخیره‌سازی ناموفق"
-                  : "ذخیره شد"}
+                  : demoMode
+                    ? "فقط پیش‌نمایش"
+                    : "ذخیره شد"}
             </div>
-            <span
-              className="workspace-user"
-              title={session.user.email || session.user.name}
-            >
-              {session.user.name || session.user.email || session.role}
-            </span>
-            <button
-              className="workspace-logout"
-              onClick={logout}
-              title="خروج از حساب سازمانی"
-              aria-label="خروج"
-            >
-              <LogOut size={15} />
-            </button>
+            {!demoMode && (
+              <span
+                className="workspace-user"
+                title={session.user.email || session.user.name}
+              >
+                {session.user.name || session.user.email || session.role}
+              </span>
+            )}
+            {!demoMode && (
+              <button
+                className="workspace-logout"
+                onClick={logout}
+                title="خروج از حساب سازمانی"
+                aria-label="خروج"
+              >
+                <LogOut size={15} />
+              </button>
+            )}
           </div>
         </header>
+        {demoMode && (
+          <div className="demo-preview-banner" role="status">
+            <ShieldCheck size={15} />
+            <span>
+              پیش‌نمایش محلی <b>ذخیره‌سازی غیرفعال</b>
+            </span>
+          </div>
+        )}
         {!active ? (
           <div className="workspace-empty">
-            <FileText size={28} />
-            <h1>فضای کاری آماده است</h1>
-            <p>برای این حساب هنوز پروژه‌ای وجود ندارد.</p>
-            {session.role === "viewer" ? (
+            <div className="empty-state-art" aria-hidden="true">
+              <span className="empty-art-ring ring-one" />
+              <span className="empty-art-ring ring-two" />
+              <div className="empty-art-sheet">
+                <FileText size={30} />
+              </div>
+              <span className="empty-art-spark">
+                <Sparkles size={16} />
+              </span>
+            </div>
+            <span className="workspace-empty-kicker">فضای کاری شما</span>
+            <h1>
+              {demoMode ? "از اینجا شروع کنید" : "به فضای کاری خوش آمدید"}
+            </h1>
+            <p>
+              {demoMode
+                ? "گفتگوها، طراحی محتوا و خروجی‌های شما در این فضا قرار می‌گیرند."
+                : "یک گفتگوی تازه بسازید و از ایده تا سند نهایی پیش بروید."}
+            </p>
+            <div className="workspace-empty-capabilities">
               <span>
-                برای ساخت پروژه از مدیر فضای کاری دسترسی ویرایش بخواهید.
+                <MessageSquareText size={15} /> گفتگوی هوشمند
+              </span>
+              <span>
+                <Image size={15} /> طراحی هویت بصری
+              </span>
+              <span>
+                <ArrowDownToLine size={15} /> خروجی قابل ویرایش
+              </span>
+            </div>
+            {demoMode ? (
+              <div className="workspace-empty-notice">
+                <ShieldCheck size={16} />
+                <span>
+                  برای ایجاد و ذخیرهٔ گفتگو، فضای کاری پایدار باید متصل باشد.
+                </span>
+              </div>
+            ) : session.role === "viewer" ? (
+              <span className="workspace-empty-permission">
+                برای ساخت گفتگو از مدیر فضای کاری دسترسی ویرایش بخواهید.
               </span>
             ) : (
-              <button className="primary-btn" onClick={newProject}>
-                <Plus size={16} /> ساخت اولین پروژه
+              <button
+                className="primary-btn workspace-empty-cta"
+                onClick={newProject}
+              >
+                <Plus size={17} /> ساخت اولین گفتگو
               </button>
             )}
           </div>
@@ -1879,8 +1960,10 @@ function App() {
                   <MessageSquareText size={14} /> ادامه در گفتگو
                 </button>
                 <span>
-                  <ShieldCheck size={13} /> ذخیرهٔ خودکار در پایگاه دادهٔ فضای
-                  کاری
+                  <ShieldCheck size={13} />
+                  {demoMode
+                    ? "این نمایش محلی ذخیره نمی‌شود"
+                    : "ذخیرهٔ خودکار در پایگاه دادهٔ فضای کاری"}
                 </span>
               </footer>
             </section>
@@ -1891,6 +1974,7 @@ function App() {
             logoName={active.logoName || ""}
             brand={active.design || defaultDesign}
             readOnly={session.role === "viewer"}
+            demoMode={demoMode}
             onBrandChange={(updates) =>
               patch({
                 design: { ...(active.design || defaultDesign), ...updates },
@@ -2004,7 +2088,9 @@ function App() {
                   {pendingEdit.nextDesign.tagline
                     ? ` · ${pendingEdit.nextDesign.tagline}`
                     : ""}
-                  {` · فونت ${pendingEdit.nextDesign.font || "Vazirmatn"}`}
+                  {pendingEdit.nextDesign.font
+                    ? ` · فونت ${pendingEdit.nextDesign.font}`
+                    : ""}
                 </p>
                 {pendingEdit.nextDesign.templateProfile && (
                   <p>
@@ -2066,54 +2152,711 @@ function App() {
 function AuthGate({ phase, message, health, onRetry }) {
   const pending = phase === "loading";
   const configured = phase === "signed-out";
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [passwordVisible, setPasswordVisible] = useState(false);
+  const [loginError, setLoginError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const localEnabled = health?.localLoginEnabled !== false;
+  const submitLogin = async (event) => {
+    event.preventDefault();
+    setSubmitting(true);
+    setLoginError("");
+    try {
+      const response = await fetch("/api/local-auth/login", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ username, password }),
+      });
+      const data = await response.json();
+      if (!response.ok)
+        throw new Error(data.error || "ورود انجام نشد. دوباره تلاش کنید.");
+      window.location.reload();
+    } catch (error) {
+      setLoginError(error.message);
+      setSubmitting(false);
+    }
+  };
+
   return (
     <main className="auth-shell" dir="rtl">
-      <section className="auth-card">
-        <div className="auth-brand-mark">
-          <WandSparkles size={20} />
-        </div>
-        <span className="page-kicker">فضای کاری سازمانی</span>
-        <h1>ورود به نقش‌نگار</h1>
-        <p>{pending ? "در حال بررسی اتصال هویت‌سنج و فضای کاری…" : message}</p>
-        {!pending && (
-          <div className="auth-services">
-            <ServiceStatus
-              label="هویت سازمانی"
-              ready={health?.authConfigured}
-            />
-            <ServiceStatus label="پایگاه داده" ready={health?.databaseReady} />
-            <ServiceStatus
-              label="فضای امن فایل"
-              ready={health?.storageConfigured}
-            />
-          </div>
-        )}
-        {pending ? (
-          <LoaderCircle className="auth-spinner" size={20} />
-        ) : configured ? (
-          <a className="primary-btn auth-login" href="/api/auth/login">
-            ورود با SSO سازمانی
+      <div className="auth-layout">
+        <section className="auth-panel">
+          <a className="auth-logo-row" href="/" aria-label="نقش‌نگار">
+            <span className="auth-brand-mark">
+              <WandSparkles size={20} strokeWidth={1.9} />
+            </span>
+            <span className="auth-wordmark">
+              <b>نقش‌نگار</b>
+              <small>استودیوی طراحی هوشمند</small>
+            </span>
           </a>
-        ) : (
-          <button className="secondary-btn auth-retry" onClick={onRetry}>
-            بررسی دوبارهٔ سرویس‌ها
-          </button>
-        )}
-        <small>
-          پروژه و فایل آزمایشی وجود ندارد؛ ورود فقط از مسیر هویت‌سنج
-          پیکربندی‌شده انجام می‌شود.
-        </small>
-      </section>
+          <div className="auth-content">
+            <span className="auth-eyebrow">ورود به فضای کاری</span>
+            <h1>
+              به نقش‌نگار
+              <br />
+              <span>خوش آمدید</span>
+            </h1>
+            <p className="auth-description">
+              طراحی و تولید اسناد فارسی را در یک فضای کاری یکپارچه ادامه دهید.
+            </p>
+            {phase === "service-error" && (
+              <div className="auth-error auth-bootstrap-error" role="alert">
+                <span>{message || "اتصال به سرویس ورود برقرار نشد."}</span>
+                <button type="button" onClick={onRetry}>
+                  تلاش دوباره
+                </button>
+              </div>
+            )}
+            {pending ? (
+              <div className="auth-loading">
+                <LoaderCircle className="auth-spinner" size={18} /> در حال
+                آماده‌سازی ورود…
+              </div>
+            ) : (
+              <form className="local-login-form" onSubmit={submitLogin}>
+                <label className="auth-field">
+                  <span>نام کاربری</span>
+                  <span className="auth-input-wrap">
+                    <UserRound size={17} aria-hidden="true" />
+                    <input
+                      autoComplete="username"
+                      value={username}
+                      onChange={(e) => setUsername(e.target.value)}
+                      required
+                      placeholder="نام کاربری خود را وارد کنید"
+                    />
+                  </span>
+                </label>
+                <label className="auth-field">
+                  <span>گذرواژه</span>
+                  <span className="auth-input-wrap">
+                    <LockKeyhole size={17} aria-hidden="true" />
+                    <input
+                      type={passwordVisible ? "text" : "password"}
+                      autoComplete="current-password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      required
+                      placeholder="گذرواژه را وارد کنید"
+                    />
+                    <button
+                      type="button"
+                      className="auth-password-toggle"
+                      onClick={() => setPasswordVisible((value) => !value)}
+                      aria-label={
+                        passwordVisible ? "پنهان کردن گذرواژه" : "نمایش گذرواژه"
+                      }
+                    >
+                      {passwordVisible ? (
+                        <EyeOff size={17} />
+                      ) : (
+                        <Eye size={17} />
+                      )}
+                    </button>
+                  </span>
+                </label>
+                {loginError && (
+                  <div className="auth-error" role="alert">
+                    {loginError}
+                  </div>
+                )}
+                {!localEnabled && !health?.authConfigured && (
+                  <div className="auth-error" role="status">
+                    ورود در این محیط پیکربندی نشده است.
+                  </div>
+                )}
+                <button
+                  className="auth-submit"
+                  disabled={
+                    submitting || (!localEnabled && !health?.authConfigured)
+                  }
+                >
+                  <span>
+                    {submitting ? "در حال ورود…" : "ورود به فضای کار"}
+                  </span>
+                  {submitting ? (
+                    <LoaderCircle className="auth-submit-spinner" size={18} />
+                  ) : (
+                    <ArrowLeft size={18} />
+                  )}
+                </button>
+                {configured && health?.authConfigured && (
+                  <div className="auth-divider">
+                    <span>یا</span>
+                  </div>
+                )}
+                {configured && health?.authConfigured && (
+                  <a className="auth-sso-button" href="/api/auth/login">
+                    ورود سازمانی با SSO <ArrowLeft size={16} />
+                  </a>
+                )}
+              </form>
+            )}
+          </div>
+          <footer className="auth-footer">
+            <span>© ۱۴۰۵ نقش‌نگار</span>
+            <span className="auth-footer-dot" />
+            <span>طراحی برای ایده‌های بزرگ</span>
+          </footer>
+        </section>
+
+        <aside className="auth-visual" aria-label="معرفی نقش‌نگار">
+          <div className="auth-visual-grain" />
+          <div className="auth-visual-top">
+            <span className="auth-visual-orbit">
+              <Sparkles size={15} />
+            </span>
+            <span>طراحی، با نگاهی تازه</span>
+          </div>
+          <div className="auth-visual-copy">
+            <span className="auth-visual-kicker">از ایده تا ارائه</span>
+            <h2>
+              هر سند،
+              <br />
+              یک تجربهٔ <em>ماندگار</em>
+            </h2>
+            <p>محتوا، هویت بصری و خروجی حرفه‌ای؛ همه در کنار هم.</p>
+          </div>
+          <div className="auth-artwork" aria-hidden="true">
+            <div className="auth-art-orbit orbit-a" />
+            <div className="auth-art-orbit orbit-b" />
+            <div className="auth-paper-card">
+              <div className="auth-paper-head">
+                <span className="auth-paper-mark">
+                  <i />
+                  <i />
+                  <i />
+                </span>
+                <span className="auth-paper-label">قالب و هویت بصری</span>
+                <span className="auth-paper-menu">•••</span>
+              </div>
+              <div className="auth-paper-title">
+                <i />
+                <i />
+              </div>
+              <div className="auth-paper-body">
+                <div className="auth-paper-lines">
+                  <i />
+                  <i />
+                  <i />
+                  <i />
+                </div>
+                <div className="auth-paper-shape">
+                  <span />
+                  <span />
+                  <span />
+                </div>
+              </div>
+              <div className="auth-paper-foot">
+                <span />
+                <span />
+                <span />
+              </div>
+            </div>
+            <div className="auth-float-card auth-palette-card">
+              <span className="auth-float-icon">
+                <Sparkles size={15} />
+              </span>
+              <span>
+                <b>هویت بصری</b>
+                <small>رنگ و تایپوگرافی</small>
+              </span>
+              <i className="auth-swatch swatch-one" />
+              <i className="auth-swatch swatch-two" />
+              <i className="auth-swatch swatch-three" />
+            </div>
+            <div className="auth-float-card auth-export-card">
+              <span className="auth-export-check">
+                <Check size={14} />
+              </span>
+              <span>
+                <b>آمادهٔ ارائه</b>
+                <small>خروجی ویرایش‌پذیر</small>
+              </span>
+              <span className="auth-export-tag">DOCX</span>
+            </div>
+          </div>
+          <div className="auth-visual-bottom">
+            <span>
+              <i /> طراحی یکپارچه
+            </span>
+            <span>
+              <i /> خروجی قابل ویرایش
+            </span>
+            <span>
+              <i /> پشتیبانی از زبان فارسی
+            </span>
+          </div>
+        </aside>
+      </div>
     </main>
   );
 }
-function ServiceStatus({ label, ready }) {
+
+function AdminConsole({ csrfToken, onLogout }) {
+  const [data, setData] = useState(null);
+  const [tab, setTab] = useState("providers");
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [form, setForm] = useState({
+    presetId: "openai",
+    name: "",
+    baseUrl: "",
+    apiKey: "",
+    model: "",
+    enabled: true,
+  });
+  const [models, setModels] = useState([]);
+  const [testPrompt, setTestPrompt] = useState(
+    "سلام، لطفاً خودت را کوتاه معرفی کن.",
+  );
+  const [testOutput, setTestOutput] = useState("");
+  const api = async (path, options = {}) => {
+    const r = await fetch(path, {
+      credentials: "same-origin",
+      ...options,
+      headers: {
+        ...(options.body ? { "content-type": "application/json" } : {}),
+        ...(options.method && options.method !== "GET"
+          ? { "x-csrf-token": csrfToken }
+          : {}),
+        ...(options.headers || {}),
+      },
+    });
+    const v = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(v.error || "درخواست انجام نشد.");
+    return v;
+  };
+  const load = async () => {
+    try {
+      setData(await api("/api/admin/overview"));
+      setError("");
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  useEffect(() => {
+    load();
+  }, []);
+  const presetChange = (presetId) => {
+    const preset = data?.presets.find((p) => p.id === presetId);
+    setForm((f) => ({
+      ...f,
+      presetId,
+      name: preset?.name || "",
+      baseUrl: preset?.baseUrl || "",
+      apiKey: "",
+      model: "",
+      enabled: true,
+    }));
+  };
+  const saveProvider = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      const out = await api("/api/admin/providers", {
+        method: "POST",
+        body: JSON.stringify(form),
+      });
+      setForm({ ...out.provider, apiKey: "" });
+      setNotice("پیکربندی سرویس ذخیره شد.");
+      await load();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const chooseProvider = (p) =>
+    setForm({ ...p, presetId: p.presetId, apiKey: "" });
+  const fetchModels = async () => {
+    setBusy(true);
+    try {
+      const out = await api(
+        `/api/admin/providers/${encodeURIComponent(form.id)}/models`,
+      );
+      setModels(out.models);
+      setNotice(`${out.models.length} مدل دریافت شد.`);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const activateProvider = async (id) => {
+    setBusy(true);
+    setError("");
+    try {
+      await api(`/api/admin/providers/${encodeURIComponent(id)}/activate`, {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      setNotice("این ارائه‌دهنده برای فراخوانی‌های اصلی نقش‌نگار فعال شد.");
+      await load();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const test = async () => {
+    setBusy(true);
+    setTestOutput("");
+    try {
+      const out = await api(
+        `/api/admin/providers/${encodeURIComponent(form.id)}/test`,
+        {
+          method: "POST",
+          body: JSON.stringify({ model: form.model, prompt: testPrompt }),
+        },
+      );
+      setTestOutput(out.text);
+      setNotice(`اتصال موفق · ${out.latencyMs}ms`);
+      await load();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const removeProvider = async (id) => {
+    if (!confirm("این پیکربندی حذف شود؟")) return;
+    try {
+      await api(`/api/admin/providers/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+      await load();
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  const addUser = async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    try {
+      const out = await api("/api/admin/users", {
+        method: "POST",
+        body: JSON.stringify({
+          username: fd.get("username"),
+          name: fd.get("name"),
+          role: fd.get("role"),
+          password: fd.get("password"),
+        }),
+      });
+      setNotice(out.note);
+      e.currentTarget.reset();
+      await load();
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  const active = data?.providers.find((p) => p.id === form.id);
   return (
-    <div className={`auth-service ${ready ? "ready" : "not-ready"}`}>
-      <span>{ready ? <Check size={13} /> : <X size={13} />}</span>
-      {label}
-      <b>{ready ? "آماده" : "پیکربندی‌نشده"}</b>
-    </div>
+    <main className="admin-shell" dir="rtl">
+      <header className="admin-top">
+        <div>
+          <span className="page-kicker">کنسول مدیریت نقش‌نگار</span>
+          <h1>مدیریت سامانه</h1>
+          <p>ارائه‌دهندگان، اتصال مدل‌ها و پایش درخواست‌های آزمایشی</p>
+        </div>
+        <button
+          className="secondary-btn"
+          onClick={async () => {
+            try {
+              await api("/api/auth/logout", { method: "POST" });
+            } finally {
+              onLogout();
+            }
+          }}
+        >
+          <LogOut size={16} /> خروج
+        </button>
+      </header>
+      <nav className="admin-tabs">
+        {[
+          ["providers", "ارائه‌دهنده‌ها"],
+          ["usage", "مصرف و گزارش"],
+          ["users", "کاربران"],
+        ].map(([id, label]) => (
+          <button
+            className={tab === id ? "active" : ""}
+            key={id}
+            onClick={() => setTab(id)}
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
+      {error && <div className="admin-error">{error}</div>}
+      {notice && <div className="admin-notice">{notice}</div>}
+      <div className="admin-caveat">
+        دموی مدیریتی: تنظیمات و رخدادهای مصرف فعلاً در حافظهٔ سرور هستند و با
+        راه‌اندازی مجدد پاک می‌شوند. برای محیط عملیاتی رمزهای ورود و ذخیره‌سازی
+        رمزگذاری‌شده را در سرور پیکربندی کنید.
+      </div>
+      {tab === "providers" && (
+        <div className="admin-grid">
+          <section className="admin-card">
+            <h2>پیکربندی و انتخاب سرویس</h2>
+            <div className="provider-list">
+              {(data?.providers || []).map((p) => (
+                <div className="provider-row" key={p.id}>
+                  <button onClick={() => chooseProvider(p)}>
+                    <b>{p.name}</b>
+                    <small>
+                      {p.verifiedAt
+                        ? "اتصال تست و تأیید شد"
+                        : p.configured
+                          ? "کلید ثبت است · تست نشده"
+                          : "کلید ثبت نشده"}{" "}
+                      · {p.model || "مدلی انتخاب نشده"}
+                    </small>
+                  </button>
+                  <div className="provider-controls">
+                    <button
+                      className={
+                        p.active ? "provider-active" : "provider-activate"
+                      }
+                      disabled={
+                        busy ||
+                        p.active ||
+                        !p.configured ||
+                        !p.model ||
+                        !p.verifiedAt
+                      }
+                      onClick={() => activateProvider(p.id)}
+                    >
+                      {p.active ? "فعال برای اپ" : "فعال‌سازی"}
+                    </button>
+                    <button
+                      className="icon-danger"
+                      onClick={() => removeProvider(p.id)}
+                    >
+                      حذف
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <form className="admin-form" onSubmit={saveProvider}>
+              <label>
+                ارائه‌دهنده
+                <select
+                  value={form.presetId || "custom"}
+                  onChange={(e) => presetChange(e.target.value)}
+                >
+                  {(data?.presets || []).map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                نام نمایشی
+                <input
+                  value={form.name || ""}
+                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  required
+                />
+              </label>
+              <label>
+                Base URL
+                <input
+                  dir="ltr"
+                  value={form.baseUrl || ""}
+                  onChange={(e) =>
+                    setForm({ ...form, baseUrl: e.target.value })
+                  }
+                  required
+                />
+              </label>
+              <label>
+                API key{" "}
+                <span className="muted">
+                  (فقط ارسال به سرور؛ هرگز بازخوانی نمی‌شود)
+                </span>
+                <input
+                  dir="ltr"
+                  type="password"
+                  autoComplete="new-password"
+                  placeholder={
+                    active?.configured
+                      ? "کلید فعلی محفوظ است؛ برای تعویض وارد کنید"
+                      : "sk-…"
+                  }
+                  value={form.apiKey || ""}
+                  onChange={(e) => setForm({ ...form, apiKey: e.target.value })}
+                />
+              </label>
+              <label>
+                مدل انتخابی
+                <input
+                  dir="ltr"
+                  list="admin-models"
+                  value={form.model || ""}
+                  onChange={(e) => setForm({ ...form, model: e.target.value })}
+                  placeholder="model-id"
+                />
+                <datalist id="admin-models">
+                  {models.map((m) => (
+                    <option key={m} value={m} />
+                  ))}
+                </datalist>
+              </label>
+              <div className="admin-actions">
+                <button className="primary-btn" disabled={busy}>
+                  {busy ? "در حال ذخیره…" : "ذخیرهٔ پیکربندی"}
+                </button>
+                {form.id && (
+                  <button
+                    type="button"
+                    className="secondary-btn"
+                    disabled={busy}
+                    onClick={fetchModels}
+                  >
+                    دریافت مدل‌ها
+                  </button>
+                )}
+              </div>
+            </form>
+          </section>
+          <section className="admin-card">
+            <h2>تست اتصال و چت</h2>
+            <p>ارسال درخواست واقعی به مدل منتخب با کلید ذخیره‌شده روی سرور.</p>
+            <label>
+              پیام آزمایشی
+              <textarea
+                rows="4"
+                value={testPrompt}
+                onChange={(e) => setTestPrompt(e.target.value)}
+              />
+            </label>
+            <button
+              className="primary-btn test-btn"
+              disabled={busy || !form.id || !form.model}
+              onClick={test}
+            >
+              {busy ? "در حال تست…" : "ارسال تست"}
+            </button>
+            {testOutput && <pre className="admin-output">{testOutput}</pre>}
+            <p className="muted">
+              وضعیت:{" "}
+              {active?.configured
+                ? "کلید موجود است"
+                : "برای این پیکربندی هنوز کلیدی ثبت نشده"}
+            </p>
+          </section>
+        </div>
+      )}
+      {tab === "usage" && (
+        <section className="admin-card">
+          <h2>گزارش درخواست‌ها</h2>
+          <p>
+            {data?.usage?.length || 0} رخداد موفق/ناموفق از تست و درخواست‌های
+            اصلی · تا زمان ری‌استارت فقط در حافظه می‌ماند؛ هزینه فقط اگر API
+            ارائه‌دهنده برگرداند نمایش داده می‌شود.
+          </p>
+          <div className="admin-table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>زمان</th>
+                  <th>ارائه‌دهنده</th>
+                  <th>مدل</th>
+                  <th>عملیات</th>
+                  <th>وضعیت</th>
+                  <th>تاخیر</th>
+                  <th>توکن ورودی/خروجی</th>
+                  <th>هزینهٔ اعلام‌شده</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(data?.usage || []).map((u, i) => (
+                  <tr key={i}>
+                    <td>{new Date(u.time).toLocaleString("fa-IR")}</td>
+                    <td>{u.provider}</td>
+                    <td dir="ltr">{u.model}</td>
+                    <td>
+                      {u.operation === "provider-test"
+                        ? "تست اتصال"
+                        : u.operation === "source-answer"
+                          ? "پرسش منبع"
+                          : "تولید سند"}
+                    </td>
+                    <td>{u.status}</td>
+                    <td>{u.latencyMs} ms</td>
+                    <td>
+                      {u.promptTokens ?? "—"} / {u.completionTokens ?? "—"}
+                    </td>
+                    <td>{u.cost ?? "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {!data?.usage?.length && (
+              <p className="empty-admin">هنوز تستی ثبت نشده است.</p>
+            )}
+          </div>
+        </section>
+      )}
+      {tab === "users" && (
+        <div className="admin-grid">
+          <section className="admin-card">
+            <h2>افزودن کاربر</h2>
+            <form className="admin-form" onSubmit={addUser}>
+              <label>
+                نام کاربری
+                <input name="username" required minLength="3" />
+              </label>
+              <label>
+                نام نمایشی
+                <input name="name" />
+              </label>
+              <label>
+                رمز عبور موقت
+                <input
+                  name="password"
+                  type="password"
+                  autoComplete="new-password"
+                  required
+                  minLength="10"
+                />
+              </label>
+              <label>
+                نقش
+                <select name="role">
+                  <option value="designer">طراح</option>
+                  <option value="admin">مدیر</option>
+                </select>
+              </label>
+              <button className="primary-btn">افزودن حساب</button>
+            </form>
+            <p className="muted">
+              حساب محلی با رمز هش‌شده ساخته می‌شود و تا زمان خاموش‌شدن سرور باقی
+              است؛ برای ماندگاری و مدیریت سازمانی باید به پایگاه‌داده/هویت‌سنج
+              متصل شود.
+            </p>
+          </section>
+          <section className="admin-card">
+            <h2>فهرست کاربران</h2>
+            {(data?.users || []).map((u) => (
+              <div className="provider-row" key={u.username}>
+                <b>{u.name}</b>
+                <small>
+                  {u.username} · {u.role}
+                </small>
+              </div>
+            ))}
+          </section>
+        </div>
+      )}
+    </main>
   );
 }
 
@@ -2242,7 +2985,11 @@ function ChatPage({
                   readOnly={readOnly}
                   onChange={(event) => onTitleChange(event.target.value)}
                 />
-                <small>پیش‌نویس قابل ویرایش · ذخیره‌شده در فضای کاری</small>
+                <small>
+                  {readOnly
+                    ? "پیش‌نمایش فقط‌خواندنی · بدون ذخیره"
+                    : "پیش‌نویس قابل ویرایش · ذخیره‌شده در فضای کاری"}
+                </small>
               </div>
               <div className="chat-document-actions">
                 {project.outputFormat !== "infographic" && (
@@ -2317,88 +3064,6 @@ function ChatPage({
                 <option value="custom">نوع دیگر…</option>
               </select>
             </label>
-            <label className="output-picker chat-font-picker">
-              <span>فونت</span>
-              <select
-                value={brand.font || "Vazirmatn"}
-                disabled={readOnly}
-                onChange={(event) =>
-                  onBrandChange({ font: event.target.value })
-                }
-                aria-label="فونت خروجی همین گفتگو"
-              >
-                <option value="Vazirmatn">وزیرمتن</option>
-                <option value="Tahoma">Tahoma</option>
-                <option value="Arial">Arial</option>
-                {brand.customFontName && (
-                  <option value={brand.customFontName}>
-                    {brand.customFontName} · بارگذاری‌شده
-                  </option>
-                )}
-              </select>
-            </label>
-            <label className="output-picker chat-font-upload">
-              <span>
-                {brand.customFontName ? "جایگزینی فونت" : "بارگذاری فونت"}
-              </span>
-              <input
-                type="file"
-                accept=".woff2,.woff,.ttf,.otf,font/woff2,font/woff,font/ttf,font/otf"
-                disabled={readOnly}
-                aria-label="بارگذاری فایل فونت برای این گفتگو"
-                onChange={(event) => {
-                  const file = event.target.files?.[0];
-                  if (!file) return;
-                  if (file.size > 2 * 1024 * 1024) {
-                    window.alert("حجم فایل فونت باید حداکثر ۲ مگابایت باشد.");
-                    event.target.value = "";
-                    return;
-                  }
-                  const extension = file.name.split(".").pop()?.toLowerCase();
-                  const formats = {
-                    woff2: ["font/woff2", "woff2"],
-                    woff: ["font/woff", "woff"],
-                    ttf: ["font/ttf", "truetype"],
-                    otf: ["font/otf", "opentype"],
-                  };
-                  if (!formats[extension]) {
-                    window.alert(
-                      "فقط فایل‌های WOFF2، WOFF، TTF و OTF پذیرفته می‌شوند.",
-                    );
-                    event.target.value = "";
-                    return;
-                  }
-                  const reader = new FileReader();
-                  reader.onload = () => {
-                    const customFontName =
-                      file.name
-                        .replace(/\.[^.]+$/, "")
-                        .replace(/[^\p{L}\p{N} _-]/gu, "")
-                        .trim()
-                        .slice(0, 48) || "فونت سفارشی";
-                    const base64 = String(reader.result).split(",").pop();
-                    onBrandChange({
-                      font: customFontName,
-                      customFontName,
-                      customFontData: `data:${formats[extension][0]};base64,${base64}`,
-                      customFontFormat: formats[extension][1],
-                    });
-                  };
-                  reader.readAsDataURL(file);
-                  event.target.value = "";
-                }}
-              />
-            </label>
-            {/^[\p{L}\p{N} _-]{1,48}$/u.test(brand.customFontName || "") &&
-              /^data:font\/(?:woff2|woff|ttf|otf);base64,[A-Za-z0-9+/=]+$/.test(
-                brand.customFontData || "",
-              ) && (
-                <style>{`@font-face{font-family:"${brand.customFontName}";src:url("${brand.customFontData}") format("${brand.customFontFormat || "woff2"}");font-display:swap}`}</style>
-              )}
-            <span className="chat-design-hint">
-              فونت دلخواه از همین‌جا بارگذاری می‌شود؛ HTML فونت را همراه خود
-              دارد، اما Word ممکن است به نصب آن روی دستگاه نیاز داشته باشد.
-            </span>
           </div>
           {!!attachments.length && (
             <div className="compose-attachments">
@@ -2572,10 +3237,7 @@ function brandStyle(brand = {}) {
     "--brand-accent": tokens.accent,
     "--brand-surface": tokens.surface,
     "--brand-ink": tokens.ink,
-    "--brand-font":
-      tokens.font === "Vazirmatn"
-        ? '"Vazirmatn Variable", Tahoma, Arial, sans-serif'
-        : `"${tokens.font}", Tahoma, Arial, sans-serif`,
+    "--brand-font": tokens.font ? `"${tokens.font}", sans-serif` : "sans-serif",
   };
 }
 
@@ -2696,6 +3358,7 @@ function BrandPage({
   logoName,
   brand,
   readOnly,
+  demoMode = false,
   onBrandChange,
   onUpload,
   onRemoveLogo,
@@ -2767,25 +3430,6 @@ function BrandPage({
                   }
                   placeholder="نام کسب‌وکار"
                 />
-              </div>
-              <div className="brand-field">
-                <label>فونت فارسی</label>
-                <select
-                  disabled={readOnly}
-                  value={brand.font}
-                  onChange={(event) =>
-                    onBrandChange({ font: event.target.value })
-                  }
-                >
-                  <option>Vazirmatn</option>
-                  <option>Tahoma</option>
-                  <option>Arial</option>
-                  {brand.customFontName && (
-                    <option value={brand.customFontName}>
-                      {brand.customFontName} · بارگذاری‌شده
-                    </option>
-                  )}
-                </select>
               </div>
               <div className="brand-field full">
                 <label>شعار کوتاه</label>
@@ -3004,10 +3648,13 @@ function BrandPage({
           </section>
           <div className="brand-footer-note">
             <ShieldCheck size={14} />
-            رنگ، فونت و لوگو در پیش‌نمایش، Word، HTML و چاپ/PDF اعمال می‌شوند؛
-            TXT فقط نام و شعار برند را نگه می‌دارد. تنظیمات در پایگاه دادهٔ فضای
-            کاری ذخیره می‌شوند. هنگام درخواست مدل، راهنمای متنی و متن منابع
-            خوانا ارسال می‌شود؛ فایل لوگو و باینری‌ها ارسال نمی‌شوند.
+            رنگ و لوگو در پیش‌نمایش و خروجی‌های طراحی‌شده اعمال می‌شوند؛ TXT فقط
+            نام و شعار برند را نگه می‌دارد.{" "}
+            {demoMode
+              ? "در پیش‌نمایش محلی، تغییرات ذخیره نمی‌شوند."
+              : "تنظیمات در پایگاه دادهٔ فضای کاری ذخیره می‌شوند."}{" "}
+            هنگام درخواست مدل، راهنمای متنی و متن منابع خوانا ارسال می‌شود؛ فایل
+            لوگو و باینری‌ها ارسال نمی‌شوند.
           </div>
         </div>
       </div>

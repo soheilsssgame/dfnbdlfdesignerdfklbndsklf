@@ -128,9 +128,9 @@ export function buildApprovedDesignMemory(
         .slice(0, 5)
         .map(({ id, value }) => ({ id, value: value.toUpperCase() }))
     : [];
-  const font = ["Vazirmatn", "Tahoma", "Arial"].includes(design?.font)
-    ? design.font
-    : "Vazirmatn";
+  const font = /^[\p{L}\p{N} _-]{1,48}$/u.test(design?.font || "")
+    ? design.font.trim()
+    : "";
   return {
     version: 1,
     approvedAt:
@@ -139,7 +139,7 @@ export function buildApprovedDesignMemory(
         : new Date().toISOString(),
     outputFormat: OUTPUT_FORMATS.has(outputFormat) ? outputFormat : "docx",
     style: {
-      font,
+      ...(font ? { font } : {}),
       colors,
       templateProfile: safeProfile(design?.templateProfile),
     },
@@ -215,9 +215,9 @@ export function sanitizeApprovedDesignMemory(memory) {
       ? memory.outputFormat
       : "docx",
     style: {
-      font: ["Vazirmatn", "Tahoma", "Arial"].includes(style.font)
-        ? style.font
-        : "Vazirmatn",
+      ...(/^[\p{L}\p{N} _-]{1,48}$/u.test(style.font || "")
+        ? { font: style.font.trim() }
+        : {}),
       colors,
       templateProfile: safeProfile(style.templateProfile),
     },

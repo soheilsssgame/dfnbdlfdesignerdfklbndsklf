@@ -262,7 +262,7 @@ function createReferenceStyledResume(project, profile) {
     (section) => !SIDEBAR_SECTIONS.test(section.title),
   );
   const sidebarChildren = [];
-  const portraitSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="180" height="180" viewBox="0 0 180 180"><circle cx="90" cy="90" r="86" fill="#E8F0E8"/><circle cx="90" cy="90" r="84" fill="none" stroke="#FFFFFF" stroke-width="4"/><text x="90" y="99" text-anchor="middle" font-family="Arial" font-size="22" fill="${profile.primary}">عکس</text></svg>`;
+  const portraitSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="180" height="180" viewBox="0 0 180 180"><circle cx="90" cy="90" r="86" fill="#E8F0E8"/><circle cx="90" cy="90" r="84" fill="none" stroke="#FFFFFF" stroke-width="4"/><text x="90" y="99" text-anchor="middle" ${profile.font ? `font-family="${profile.font}"` : ""} font-size="22" fill="${profile.primary}">عکس</text></svg>`;
   sidebarChildren.push(
     new Paragraph({
       alignment: AlignmentType.CENTER,
@@ -476,12 +476,9 @@ export async function createWordDocument(
         ? templateProfile.accent.toUpperCase()
         : "#168A4A",
       sidebarSide: templateProfile.sidebarSide === "left" ? "left" : "right",
-      font:
-        brand.font === "Vazirmatn"
-          ? "Vazirmatn Variable"
-          : /^[\p{L}\p{N} _-]{1,48}$/u.test(brand.font || "")
-            ? brand.font
-            : "Vazirmatn Variable",
+      font: /^[\p{L}\p{N} _-]{1,48}$/u.test(brand.font || "")
+        ? brand.font
+        : undefined,
       sidebarRatio: Math.max(
         0.24,
         Math.min(0.46, Number(templateProfile.sidebarRatio) || 0.36),
@@ -500,13 +497,9 @@ export async function createWordDocument(
   const accent = brandColor("accent", "E5A865");
   const surface = brandColor("surface", "EFF2FC");
   const ink = brandColor("ink", "252B40");
-  const requestedFont =
-    ["Vazirmatn", "Tahoma", "Arial"].includes(brand.font) ||
-    /^[\p{L}\p{N} _-]{1,48}$/u.test(brand.font || "")
-      ? brand.font
-      : "Vazirmatn";
-  const docFont =
-    requestedFont === "Vazirmatn" ? "Vazirmatn Variable" : requestedFont;
+  const docFont = /^[\p{L}\p{N} _-]{1,48}$/u.test(brand.font || "")
+    ? brand.font
+    : undefined;
   const children = [];
   const hasDesignerCover = !isResumeContent;
   let contentPageStarted = false;
@@ -627,8 +620,13 @@ export async function createWordDocument(
       ],
     });
   };
-  const makeLogoRun = async (maxWidth = 130, maxHeight = 55) => {
-    const match = String(logo || "").match(
+  const makeLogoRun = async (
+    maxWidth = 130,
+    maxHeight = 55,
+    source = logo,
+    imageTitle = "لوگوی برند",
+  ) => {
+    const match = String(source || "").match(
       /^data:image\/(png|jpeg);base64,([A-Za-z0-9+/=]+)$/,
     );
     if (!match) return null;
@@ -654,13 +652,13 @@ export async function createWordDocument(
         });
       };
       image.onerror = () => resolve({ width: maxWidth, height: maxHeight });
-      image.src = logo;
+      image.src = source;
     });
     return new ImageRun({
       data: bytes,
       transformation: dimensions,
       type: imageType,
-      altText: { title: "لوگوی برند", description: logoName || "لوگو" },
+      altText: { title: imageTitle, description: logoName || "لوگو" },
     });
   };
   const coverCell = (fill, width, paragraphs, options = {}) =>
@@ -688,6 +686,9 @@ export async function createWordDocument(
     } else {
       const title = project.docTitle || project.title || "Project Proposal";
       const coverLogoRun = logo ? await makeLogoRun() : null;
+      const coverClientLogoRun = brand.clientLogoDataUrl
+        ? await makeLogoRun(250, 110, brand.clientLogoDataUrl, "لوگوی مشتری")
+        : null;
       const coverIdentity = new Paragraph({
         alignment: rtlCover ? AlignmentType.RIGHT : AlignmentType.LEFT,
         bidirectional: rtlCover,
@@ -717,7 +718,7 @@ export async function createWordDocument(
       const coverFields = [
         {
           label: rtlCover ? "مشتری" : "PREPARED FOR",
-          value: brand.clientName,
+          value: brand.preparedFor,
         },
         {
           label: rtlCover ? "تهیه‌کننده" : "PREPARED BY",
@@ -762,10 +763,20 @@ export async function createWordDocument(
                 : []),
             ]),
             coverCell(coverBlue, 2800, [
+              ...(coverClientLogoRun
+                ? [
+                    new Paragraph({
+                      alignment: AlignmentType.CENTER,
+                      bidirectional: rtlCover,
+                      children: [coverClientLogoRun],
+                    }),
+                  ]
+                : []),
               coverParagraph(
-                (brand.name || title).trim().slice(0, 1).toUpperCase(),
+                brand.clientName ||
+                  (brand.name || title).trim().slice(0, 1).toUpperCase(),
                 {
-                  size: 112,
+                  size: brand.clientName ? 30 : 112,
                   bold: true,
                   color: "FFFFFF",
                   after: 0,
@@ -773,7 +784,7 @@ export async function createWordDocument(
                 },
               ),
               coverParagraph("●", {
-                size: 32,
+                size: 26,
                 bold: true,
                 color: coverPink.replace("#", ""),
                 after: 0,
@@ -853,7 +864,7 @@ export async function createWordDocument(
         }),
       );
   }
-  if (brand.name || brand.tagline) {
+  if (brand.name || brand.tagline || brand.clientName) {
     children.push(
       new Paragraph({
         alignment: AlignmentType.RIGHT,
@@ -895,11 +906,31 @@ export async function createWordDocument(
                 }),
               ]
             : []),
+          ...(brand.clientName
+            ? [
+                new TextRun({
+                  text: "  ×  ",
+                  rightToLeft: true,
+                  font: docFont,
+                  size: 22,
+                  bold: true,
+                  color: accent,
+                }),
+                new TextRun({
+                  text: brand.clientName,
+                  rightToLeft: true,
+                  font: docFont,
+                  size: 22,
+                  bold: true,
+                  color: primary,
+                }),
+              ]
+            : []),
         ],
       }),
     );
   }
-  if (hasDesignerCover && (brand.name || brand.tagline))
+  if (hasDesignerCover && (brand.name || brand.tagline || brand.clientName))
     contentPageStarted = true;
   children.push(
     new Paragraph({

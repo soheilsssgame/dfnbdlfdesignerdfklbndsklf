@@ -1,0 +1,2 @@
+Font source: @bonyad/ui 0.15.0, dist/fonts/YekanBakh-VF.woff2
+Package license: MIT (see LICENSE.txt)

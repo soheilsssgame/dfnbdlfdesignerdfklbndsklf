@@ -5,7 +5,7 @@ const COLOR_SLOTS = new Set([
   "surface",
   "ink",
 ]);
-const FONT_OPTIONS = new Set(["Vazirmatn", "Tahoma", "Arial"]);
+const SAFE_FONT_NAME = /^[\p{L}\p{N} _-]{1,48}$/u;
 const TEMPLATE_PROFILE_OPTIONS = {
   composition: new Set(["sidebar", "two-column", "single-column", "editorial"]),
   pageOrientation: new Set(["portrait", "landscape", "square"]),
@@ -113,7 +113,11 @@ function safeModelDesign(proposed, current = {}) {
       next[key] = proposed[key].trim().slice(0, limit);
     }
   }
-  if (FONT_OPTIONS.has(proposed.font)) next.font = proposed.font;
+  if (
+    typeof proposed.font === "string" &&
+    SAFE_FONT_NAME.test(proposed.font.trim())
+  )
+    next.font = proposed.font.trim();
   const templateProfile = safeTemplateProfile(proposed.templateProfile);
   if (templateProfile) next.templateProfile = templateProfile;
   if (Array.isArray(proposed.colors)) {

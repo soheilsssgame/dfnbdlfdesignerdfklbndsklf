@@ -6,12 +6,12 @@
   "author": "RoleNegar Studio",
   "type": "module",
   "scripts": {
-    "dev": "concurrently -k -n api,web \"node --env-file-if-exists=.env server.mjs\" \"vite\"",
+    "dev": "concurrently -k -n api,web \"node --env-file-if-exists=.env scripts/dev-api.mjs\" \"vite\"",
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0",
     "test": "node --test",
     "dev:web": "vite",
-    "dev:api": "node --env-file-if-exists=.env server.mjs",
+    "dev:api": "node --env-file-if-exists=.env scripts/dev-api.mjs",
     "format": "prettier --write src test db server desktop server.mjs vite.config.js README.md docs/MASTER-PLAN.fa.md",
     "db:migrate": "node --env-file-if-exists=.env db/migrate.mjs",
     "start": "node --env-file-if-exists=.env server.mjs",
@@ -23,7 +23,6 @@
   "dependencies": {
     "@antv/infographic": "^0.2.20",
     "@aws-sdk/client-s3": "^3.1194.0",
-    "@fontsource-variable/vazirmatn": "^5.3.1",
     "@napi-rs/canvas": "^1.2.1",
     "@tesseract.js-data/eng": "^1.0.0",
     "@tesseract.js-data/fas": "^1.0.0",
@@ -58,7 +57,8 @@
     "tar": "^8.1.10",
     "glob": "^15.0.9",
     "minimatch": "^11.0.19",
-    "semver": "^7.8.6"
+    "semver": "^7.8.6",
+    "domutils": "^4.1.2"
   },
   "main": "desktop/main.cjs",
   "build": {
@@ -69,8 +69,19 @@
       "output": "artifacts/desktop"
     },
     "files": [
-      "desktop/**/*",
+      "desktop/main.cjs",
+      "dist/**/*",
+      "server.mjs",
+      "server/**/*",
+      "approved-design-memory.mjs",
       "package.json"
+    ],
+    "asarUnpack": [
+      "server.mjs",
+      "server/**/*",
+      "approved-design-memory.mjs",
+      "dist/**/*",
+      "node_modules/**/*"
     ],
     "win": {
       "target": [

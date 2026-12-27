@@ -123,27 +123,15 @@ const project = {
     },
   ],
 };
-const fontRoot = resolve(
-  root,
-  "node_modules/@fontsource-variable/vazirmatn/files",
+const fontBytes = await readFile(
+  resolve(root, "src/assets/fonts/YekanBakh-VF.woff2"),
 );
-const fontData = await Promise.all(
-  [
-    "vazirmatn-arabic-wght-normal.woff2",
-    "vazirmatn-latin-wght-normal.woff2",
-    "vazirmatn-latin-ext-wght-normal.woff2",
-  ].map(
-    async (name) =>
-      `data:font/woff2;base64,${(
-        await readFile(resolve(fontRoot, name))
-      ).toString("base64")}`,
-  ),
+const fontData = `data:font/woff2;base64,${fontBytes.toString("base64")}`;
+brand.embeddedFontData = await readFile(
+  resolve(root, "src/assets/fonts/YekanBakh-VF.ttf"),
 );
-const html = buildBrandedHtml(project, brand, "", {
-  arabic: fontData[0],
-  latin: fontData[1],
-  latinExt: fontData[2],
-});
+
+const html = buildBrandedHtml(project, brand, "", { yekanBakh: fontData });
 const word = await createWordDocument(project, "", "", brand, profile);
 const docx = await Packer.toBuffer(word);
 assert.ok(html.includes("210mm 210mm"), "HTML should retain square page size");

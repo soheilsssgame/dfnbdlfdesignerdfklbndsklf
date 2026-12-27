@@ -82,8 +82,8 @@
   background: #eaf2e8;
   direction: ltr;
   font:
-    700 8px/1.4 ui-monospace,
-    monospace;
+    700 8px/1.4 "Yekan Bakh",
+    sans-serif;
 }
 .chat-evidence-source summary b {
   min-width: 0;

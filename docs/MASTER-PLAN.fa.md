@@ -350,7 +350,7 @@ Quality gate به دو لایه تقسیم شود:
 
 **Rendererها و نامزدها:**
 
-- AntV Infographic (`@antv/infographic` 0.2.20، MIT) برای templateهای narrative و rendering SVG نامزد MVP است؛ dependency به‌صورت lazy load می‌شود. فونت Vazirmatn به‌صورت local/self-hosted از `@fontsource-variable/vazirmatn` ارائه می‌شود و کپی استاتیک آن مجوز همراه دارد؛ فونت‌های remote پیش‌فرض renderer نباید بارگذاری شوند. ابتدا syntax را از spec داخلی به‌شکل typed generator تولید کنیم؛ وابستگی به خروجی آزاد LLM، templateهای بسیار زیاد در یک منوی بی‌راهنما، و کپی تصاویر نمونه ممنوع.
+- AntV Infographic (`@antv/infographic` 0.2.20، MIT) برای templateهای narrative و rendering SVG نامزد MVP است؛ dependency به‌صورت lazy load می‌شود. فونت رابط خود اپ با Yekan Bakh به‌صورت local/self-hosted ارائه می‌شود؛ فونت خروجی اینفوگرافی فقط در صورت درخواست صریح پروژه تعیین می‌شود و نباید با فونت رابط جایگزین شود. مجوز فونت همراه فایل‌های پروژه نگهداری شود؛ فونت‌های remote پیش‌فرض renderer نباید بارگذاری شوند. ابتدا syntax را از spec داخلی به‌شکل typed generator تولید کنیم؛ وابستگی به خروجی آزاد LLM، templateهای بسیار زیاد در یک منوی بی‌راهنما، و کپی تصاویر نمونه ممنوع.
 - Mermaid (MIT، نسخهٔ v13 ساختار جدید) فقط برای graph/flowهای استاندارد، نه برای نمودارهای آماری/اینفوگرافی هنری. ورودی از spec کنترل‌شده ساخته و rendering sandbox/sanitization شود.
 - ECharts (Apache-2.0) فقط برای chartهایی که دادهٔ ساخت‌یافتهٔ واقعی دارند؛ خروجی SVG برای استفاده در export بررسی شود. CSV/XLSX parsing و formula handling در مراحل بعد.
 - از DiagramGen یا skillهای متنی به‌عنوان workflow inspiration استفاده شود؛ هیچ repo تک‌نمونه‌ای معیار accuracy محسوب نشود.

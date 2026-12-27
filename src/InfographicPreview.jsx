@@ -54,8 +54,10 @@ function svgDataUrl(container) {
   if (!clone.getAttribute("xmlns"))
     clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
   const box = svg.viewBox?.baseVal;
-  const width = Number.parseFloat(svg.getAttribute("width")) || box?.width || 1000;
-  const height = Number.parseFloat(svg.getAttribute("height")) || box?.height || 700;
+  const width =
+    Number.parseFloat(svg.getAttribute("width")) || box?.width || 1000;
+  const height =
+    Number.parseFloat(svg.getAttribute("height")) || box?.height || 700;
   clone.setAttribute("width", String(width));
   clone.setAttribute("height", String(height));
   clone.removeAttribute("max-width");
@@ -95,7 +97,9 @@ export default function InfographicPreview({
 }) {
   const containerRef = useRef(null);
   const instanceRef = useRef(null);
-  const renderIdRef = useRef(`rolenegar-${Math.random().toString(36).slice(2)}`);
+  const renderIdRef = useRef(
+    `rolenegar-${Math.random().toString(36).slice(2)}`,
+  );
   const [localLayout, setLocalLayout] = useState(
     brand?.infographicLayout || "auto",
   );
@@ -116,22 +120,13 @@ export default function InfographicPreview({
       createInfographicSpec({ title, subtitle, content, layout: localLayout }),
     [title, subtitle, content, localLayout],
   );
-  const fontIsSupported = [
-    "Vazirmatn",
-    "Vazirmatn Variable",
-    "Tahoma",
-    "Arial",
-  ].includes(brand?.font || "Vazirmatn");
-  const warnings = [
-    ...spec.warnings,
-    ...(!fontIsSupported
-      ? [
-          `فونت «${brand.font}» در این renderer پشتیبانی نشده؛ پیش‌نمایش با وزیرمتن ساخته می‌شود.`,
-        ]
-      : []),
-  ];
+  const warnings = [...spec.warnings];
   const primary = brandColor(brand, "primary", "#273975");
   const accent = brandColor(brand, "accent", "#E5A865");
+  const requestedFont = String(brand?.font || "").trim();
+  const preferredFont = /^[\p{L}\p{N} _-]{1,48}$/u.test(requestedFont)
+    ? requestedFont
+    : "";
   const palette = [
     primary,
     accent,
@@ -161,7 +156,7 @@ export default function InfographicPreview({
             theme: "base",
             flowchart: { htmlLabels: true, curve: "basis", useMaxWidth: true },
             themeVariables: {
-              fontFamily: '"Vazirmatn Variable", Tahoma, sans-serif',
+              ...(preferredFont ? { fontFamily: preferredFont } : {}),
               primaryColor: "#FFFFFF",
               primaryTextColor: "#252B40",
               primaryBorderColor: primary,
@@ -209,7 +204,7 @@ export default function InfographicPreview({
             height: 510,
           });
           chart.setOption(
-            buildNumericChartOption(spec.data, primary, accent),
+            buildNumericChartOption(spec.data, primary, accent, preferredFont),
           );
           instanceRef.current = {
             toDataURL: async ({ type, dpr } = {}) =>
@@ -224,31 +219,17 @@ export default function InfographicPreview({
           return;
         }
 
-        const {
-          Infographic,
-          getFonts,
-          registerFont,
-          setDefaultFont,
-          unregisterFont,
-        } = await import("@antv/infographic");
+        const { Infographic, getFont, registerFont, setDefaultFont } =
+          await import("@antv/infographic");
         if (cancelled || !containerRef.current) return;
-        const preferredFont =
-          brand?.font === "Arial" || brand?.font === "Tahoma"
-            ? brand.font
-            : "Vazirmatn Variable";
-        for (const font of getFonts()) unregisterFont(font.fontFamily);
-        if (preferredFont === "Vazirmatn Variable") {
+        const rendererFont = preferredFont || "sans-serif";
+        if (!getFont(rendererFont))
           registerFont({
-            fontFamily: preferredFont,
-            name: "وزیرمتن",
-            baseUrl: window.location.origin,
-            fontWeight: {
-              regular: "/infographic-fonts/result.css",
-              bold: "/infographic-fonts/result.css",
-            },
+            fontFamily: rendererFont,
+            name: rendererFont,
+            fontWeight: {},
           });
-        }
-        setDefaultFont(preferredFont);
+        setDefaultFont(rendererFont);
         const instance = new Infographic({
           container: containerRef.current,
           width: "100%",
@@ -261,7 +242,9 @@ export default function InfographicPreview({
             colorBg: "#FFFFFF",
             colorPrimary: primary,
             palette,
-            base: { text: { "font-family": preferredFont } },
+            ...(preferredFont
+              ? { base: { text: { "font-family": preferredFont } } }
+              : {}),
           },
         });
         instance.on("error", (problem) => {
@@ -286,7 +269,9 @@ export default function InfographicPreview({
             colorBg: "#FFFFFF",
             colorPrimary: primary,
             palette,
-            base: { text: { "font-family": preferredFont } },
+            ...(preferredFont
+              ? { base: { text: { "font-family": preferredFont } } }
+              : {}),
           },
           editable: false,
         });
@@ -358,8 +343,8 @@ export default function InfographicPreview({
       const safeTitle = String(title || "اینفوگرافیک").replace(/[<>]/g, "");
       printWindow.document.title = safeTitle;
       const style = printWindow.document.createElement("style");
-      style.textContent =
-        "@page{size:A4 portrait;margin:12mm}html,body{margin:0;width:100%;height:100%;font-family:Arial,sans-serif}body{display:grid;place-items:center}img{display:block;width:100%;height:auto;max-height:calc(100vh - 24mm);object-fit:contain}@media print{img{max-height:calc(100vh - 24mm)}}";
+      const printFont = preferredFont;
+      style.textContent = `@page{size:A4 portrait;margin:12mm}html,body{margin:0;width:100%;height:100%;font-family:${printFont ? `"${printFont}",sans-serif` : "sans-serif"}}body{display:grid;place-items:center}img{display:block;width:100%;height:auto;max-height:calc(100vh - 24mm);object-fit:contain}@media print{img{max-height:calc(100vh - 24mm)}}`;
       const image = printWindow.document.createElement("img");
       image.alt = safeTitle;
       image.src = imageUrl;
@@ -383,7 +368,15 @@ export default function InfographicPreview({
   };
 
   return (
-    <section className="infographic-card" aria-label="پیش‌نمایش اینفوگرافی">
+    <section
+      className="infographic-card"
+      style={{
+        "--infographic-font": preferredFont
+          ? `"${preferredFont}", sans-serif`
+          : "sans-serif",
+      }}
+      aria-label="پیش‌نمایش اینفوگرافی"
+    >
       <div className="infographic-card-head">
         <div className="infographic-card-title">
           <span className="infographic-icon">
@@ -412,10 +405,7 @@ export default function InfographicPreview({
           >
             <FileImage size={14} /> PNG
           </button>
-          <button
-            disabled={phase !== "ready" || exporting}
-            onClick={printSvg}
-          >
+          <button disabled={phase !== "ready" || exporting} onClick={printSvg}>
             <Printer size={14} /> چاپ / PDF
           </button>
         </div>
@@ -480,7 +470,10 @@ export default function InfographicPreview({
         ref={containerRef}
         dir="ltr"
         aria-label={title || "اینفوگرافی تولیدشده"}
-        style={{ "--infographic-primary": primary, "--infographic-accent": accent }}
+        style={{
+          "--infographic-primary": primary,
+          "--infographic-accent": accent,
+        }}
       />
       {error && phase !== "error" && (
         <p className="infographic-error" role="alert">

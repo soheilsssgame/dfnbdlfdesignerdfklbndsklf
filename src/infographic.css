@@ -113,7 +113,7 @@
   height: auto;
   max-height: 580px;
   margin: 0 auto;
-  font-family: "Vazirmatn Variable", Vazirmatn, Tahoma, sans-serif;
+  font-family: var(--infographic-font, sans-serif);
 }
 .infographic-canvas > div {
   width: 100%;

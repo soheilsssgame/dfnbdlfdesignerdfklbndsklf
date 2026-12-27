@@ -40,7 +40,7 @@ jobs:
           if (-not $installer) { throw "No Windows installer was created." }
           if ($installer.Length -lt 20MB) { throw "Installer is unexpectedly small ($($installer.Length) bytes)." }
           Write-Host "Built $($installer.Name), $($installer.Length) bytes"
-      - name: Install and launch the desktop app
+      - name: Install and smoke-test the standalone desktop app
         shell: pwsh
         run: |
           $installer = Get-ChildItem artifacts/desktop -Filter "*.exe" | Select-Object -First 1
@@ -50,10 +50,23 @@ jobs:
           $app = Join-Path $installPath "RoleNegarStudio.exe"
           if (-not (Test-Path $app)) { throw "Installed application was not found." }
           $process = Start-Process -FilePath $app -ArgumentList @("--disable-gpu") -PassThru
-          Start-Sleep -Seconds 8
-          $process.Refresh()
-          if ($process.HasExited) { throw "Desktop app exited during startup smoke test." }
-          Stop-Process -Id $process.Id -Force
+          $readyFile = Join-Path $env:LOCALAPPDATA "RoleNegarStudio\backend-ready.json"
+          $ready = $null
+          for ($attempt = 0; $attempt -lt 60; $attempt++) {
+            $process.Refresh()
+            if ($process.HasExited) { throw "Desktop app exited during startup smoke test." }
+            if (Test-Path $readyFile) {
+              try { $ready = Get-Content $readyFile -Raw | ConvertFrom-Json; break } catch {}
+            }
+            Start-Sleep -Seconds 1
+          }
+          if (-not $ready -or -not $ready.url.StartsWith("http://127.0.0.1:")) { throw "Standalone backend did not publish a loopback readiness marker." }
+          $health = Invoke-RestMethod -Uri "$($ready.url)/api/health" -TimeoutSec 10
+          if (-not $health.localLoginEnabled -or -not $health.storageConfigured) { throw "Standalone backend health checks failed." }
+          $page = Invoke-WebRequest -Uri "$($ready.url)/" -UseBasicParsing -TimeoutSec 10
+          if ($page.StatusCode -ne 200 -or $page.Content -notmatch '<div id="root"') { throw "Bundled frontend failed the HTTP smoke test." }
+          Write-Host "Standalone app and local API are responding at $($ready.url)"
+          taskkill /PID $process.Id /T /F | Out-Null
       - name: Publish smoke-tested installer as a GitHub prerelease
         env:
           GH_TOKEN: ${{ github.token }}
@@ -63,11 +76,11 @@ jobs:
           if (-not $installer) { throw "No Windows installer was created." }
           $tag = "desktop-build-$env:GITHUB_RUN_NUMBER-$($env:GITHUB_SHA.Substring(0, 7))"
           $notes = @'
-          Windows x64 installer for the RoleNegar desktop client.
+          Standalone Windows x64 installer for RoleNegar Studio.
 
-          Important: this installer is a desktop client, not a standalone backend. On first launch, enter the HTTPS URL of a deployed RoleNegar server that has its database, enterprise identity provider, secure file storage, and AI provider configured. The setup screen checks server readiness before opening the application. This build is unsigned; Windows may show a SmartScreen warning.
+          The installer contains the desktop UI and local API. Projects and uploaded files are stored in the current Windows user's local application data; encrypted project/provider state and Windows-protected initial administrator credentials remain on this device. No demo projects or seeded design data are created. AI generation requires the user to configure and verify an OpenAI-compatible provider from the in-app administrator panel; provider network access is required for those AI operations.
 
-          The application code and automated tests are included in the source branch. No demo projects or seeded user data are included in the client.
+          This build is unsigned; Windows SmartScreen may show a publisher warning. The workflow runs automated tests and starts the installed app, then verifies its bundled UI and loopback API health before publishing this prerelease.
           '@
           $notes | Set-Content -Path release-notes.txt -Encoding utf8
           gh release create $tag $installer.FullName --title "RoleNegar Studio Windows $tag" --notes-file release-notes.txt --prerelease --target $env:GITHUB_SHA

@@ -100,14 +100,21 @@ const project = {
 const brand = {
   name: "Northstar Studio",
   tagline: "Designing a clearer digital experience",
-  font: "Arial",
+  font: "Vazirmatn",
   colors: [
     { id: "primary", value: profile.primary },
     { id: "accent", value: profile.accent },
     { id: "surface", value: profile.background },
   ],
 };
-const html = buildBrandedHtml(project, brand, "", {});
+const fontBytes = await readFile(
+  resolve(root, "src/assets/fonts/YekanBakh-VF.woff2"),
+);
+const fontData = `data:font/woff2;base64,${fontBytes.toString("base64")}`;
+brand.embeddedFontData = await readFile(
+  resolve(root, "src/assets/fonts/YekanBakh-VF.ttf"),
+);
+const html = buildBrandedHtml(project, brand, "", { yekanBakh: fontData });
 const pageCount = (html.match(/class="designer-page/g) || []).length;
 assert.equal(
   pageCount,
@@ -146,24 +153,8 @@ assert.equal(
 const word = await createWordDocument(project, "", "", brand, profile);
 const docx = await Packer.toBuffer(word);
 assert.equal(docx.subarray(0, 2).toString(), "PK");
-const fontRoot = resolve(
-  root,
-  "node_modules/@fontsource-variable/vazirmatn/files",
-);
-const fontData = await Promise.all(
-  [
-    "vazirmatn-arabic-wght-normal.woff2",
-    "vazirmatn-latin-wght-normal.woff2",
-    "vazirmatn-latin-ext-wght-normal.woff2",
-  ].map(
-    async (name) =>
-      `data:font/woff2;base64,${(await readFile(resolve(fontRoot, name))).toString("base64")}`,
-  ),
-);
 const standaloneHtml = buildBrandedHtml(project, brand, "", {
-  arabic: fontData[0],
-  latin: fontData[1],
-  latinExt: fontData[2],
+  yekanBakh: fontData,
 });
 const outputDirectory = resolve(root, "samples/output");
 await mkdir(outputDirectory, { recursive: true });
