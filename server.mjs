@@ -133,7 +133,7 @@ const providerPresets = [
   {
     id: "gapgpt",
     name: "GapGPT",
-    baseUrl: "https://gapgpt.ir/v1",
+    baseUrl: "https://api.gapgpt.ir/v1",
     modelsPath: "/models",
     chatPath: "/chat/completions",
   },
@@ -1718,6 +1718,131 @@ async function handle(req, res) {
           ? "ذخیره‌سازی محلی رمزگذاری‌شده روی این دستگاه"
           : "فقط در حافظهٔ این فرایند؛ با راه‌اندازی مجدد پاک می‌شود",
       });
+    if (path === "/api/admin/providers/test" && method === "POST") {
+      const data = await readJson(req);
+      const preset = providerPresets.find((item) => item.id === data.presetId);
+      const saved = data.id ? adminProviders.get(String(data.id)) : null;
+      const baseUrl = String(
+        data.baseUrl || saved?.baseUrl || preset?.baseUrl || "",
+      ).replace(/\/$/, "");
+      const apiKey = String(data.apiKey || saved?.apiKey || "");
+      const model = String(data.model || saved?.model || "").trim();
+      if (!baseUrl || !apiKey || !model)
+        return json(res, 400, {
+          error: "برای آزمایش، نشانی سرویس، API key و شناسهٔ مدل را وارد کنید.",
+        });
+      try {
+        const url = new URL(baseUrl);
+        const hostname = url.hostname.toLowerCase();
+        if (
+          url.protocol !== "https:" ||
+          url.username ||
+          url.password ||
+          url.search ||
+          url.hash ||
+          isIP(hostname) !== 0 ||
+          !hostname.includes(".") ||
+          hostname === "localhost" ||
+          hostname.endsWith(".localhost") ||
+          hostname.endsWith(".local") ||
+          hostname.endsWith(".internal")
+        )
+          return json(res, 400, {
+            error: "نشانی سرویس باید HTTPS عمومی معتبر باشد.",
+          });
+      } catch {
+        return json(res, 400, { error: "نشانی سرویس معتبر نیست." });
+      }
+      const imageGeneration = data.imageGeneration === true;
+      const protocol = saved?.protocol || preset?.protocol || "openai";
+      const requestPath = imageGeneration
+        ? String(data.imagePath || saved?.imagePath || "/images/generations")
+        : String(
+            data.chatPath ||
+              saved?.chatPath ||
+              preset?.chatPath ||
+              "/chat/completions",
+          );
+      if (!requestPath.startsWith("/"))
+        return json(res, 400, { error: "مسیر endpoint باید با / آغاز شود." });
+      try {
+        const headers = {
+          "content-type": "application/json",
+          authorization: `Bearer ${apiKey}`,
+        };
+        const body = imageGeneration
+          ? {
+              model,
+              prompt: String(
+                data.prompt || "A simple blue circle on a white background",
+              ).slice(0, 1000),
+              n: 1,
+              size: "1024x1024",
+            }
+          : protocol === "anthropic"
+            ? {
+                model,
+                max_tokens: 120,
+                messages: [
+                  { role: "user", content: String(data.prompt || "سلام") },
+                ],
+              }
+            : {
+                model,
+                messages: [
+                  { role: "user", content: String(data.prompt || "سلام") },
+                ],
+              };
+        if (protocol === "anthropic") {
+          delete headers.authorization;
+          headers["x-api-key"] = apiKey;
+          headers["anthropic-version"] = "2023-06-01";
+        }
+        const started = Date.now();
+        const response = await fetch(baseUrl + requestPath, {
+          method: "POST",
+          redirect: "error",
+          headers,
+          body: JSON.stringify(body),
+          signal: AbortSignal.timeout(30000),
+        });
+        const payload = await response.json().catch(() => ({}));
+        const imageResult = payload.data?.[0] || payload.images?.[0];
+        const ok =
+          response.ok &&
+          (!imageGeneration ||
+            Boolean(
+              imageResult?.b64_json || imageResult?.b64 || imageResult?.url,
+            ));
+        const latencyMs = Date.now() - started;
+        recordAIUsage(
+          { provider: String(data.name || preset?.name || "Provider"), model },
+          ok ? "success" : "error",
+          payload,
+          started,
+          imageGeneration ? "image-provider-test" : "provider-test",
+        );
+        if (!ok)
+          return json(res, response.ok ? 502 : response.status, {
+            error:
+              payload.error?.message ||
+              payload.message ||
+              (response.ok
+                ? "پاسخ تصویر معتبر دریافت نشد."
+                : "تست درخواست ناموفق بود."),
+          });
+        const text = imageGeneration
+          ? "تولید آزمایشی تصویر موفق بود."
+          : payload.choices?.[0]?.message?.content ||
+            payload.content?.[0]?.text ||
+            "اتصال برقرار شد؛ پاسخ متنی در قالب مورد انتظار نبود.";
+        return json(res, 200, { ok: true, text, latencyMs });
+      } catch {
+        return json(res, 502, {
+          error: "ارتباط با ارائه‌دهنده برقرار نشد یا درخواست timeout شد.",
+        });
+      }
+    }
     if (path === "/api/admin/providers/models" && method === "POST") {
       const data = await readJson(req);
       const preset = providerPresets.find((p) => p.id === data.presetId);
@@ -1760,27 +1885,37 @@ async function handle(req, res) {
       if (!modelsPath.startsWith("/") || !imagePath.startsWith("/"))
         return json(res, 400, { error: "مسیر endpoint باید با / آغاز شود." });
       try {
-        const headers =
-          (saved?.protocol || preset?.protocol) === "anthropic"
-            ? { "x-api-key": apiKey, "anthropic-version": "2023-06-01" }
-            : { authorization: `Bearer ${apiKey}` };
-        const response = await fetch(baseUrl + modelsPath, {
-          redirect: "error",
-          headers,
-          signal: AbortSignal.timeout(12000),
-        });
-        const payload = await response.json().catch(() => ({}));
-        if (!response.ok)
-          return json(res, response.status, {
-            error: payload.error?.message || "دریافت مدل‌ها ناموفق بود.",
+        let models;
+        if (data.registerManualModel === true) {
+          const model = String(data.manualModel || "")
+            .trim()
+            .slice(0, 200);
+          if (!model)
+            return json(res, 400, { error: "شناسهٔ مدل را دستی وارد کنید." });
+          models = [model];
+        } else {
+          const headers =
+            (saved?.protocol || preset?.protocol) === "anthropic"
+              ? { "x-api-key": apiKey, "anthropic-version": "2023-06-01" }
+              : { authorization: `Bearer ${apiKey}` };
+          const response = await fetch(baseUrl + modelsPath, {
+            redirect: "error",
+            headers,
+            signal: AbortSignal.timeout(12000),
           });
-        const models = (payload.data || payload.models || [])
-          .map((m) => (typeof m === "string" ? m : m.id || m.name))
-          .filter(Boolean);
-        if (!models.length)
-          return json(res, 502, {
-            error: "ارائه‌دهنده فهرست مدل خالی برگرداند.",
-          });
+          const payload = await response.json().catch(() => ({}));
+          if (!response.ok)
+            return json(res, response.status, {
+              error: payload.error?.message || "دریافت مدل‌ها ناموفق بود.",
+            });
+          models = (payload.data || payload.models || [])
+            .map((m) => (typeof m === "string" ? m : m.id || m.name))
+            .filter(Boolean);
+          if (!models.length)
+            return json(res, 502, {
+              error: "فهرست مدل از سرویس برنگشت؛ شناسه را دستی وارد کنید.",
+            });
+        }
         const fingerprint = JSON.stringify({
           user: session.username || session.user_id || session.email,
           presetId: preset?.id || "custom",

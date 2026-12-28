@@ -60,7 +60,7 @@ test("local demo/admin login, role isolation, and server-only provider keys", as
   );
   assert.equal(
     initialOverview.presets.find((preset) => preset.id === "gapgpt").baseUrl,
-    "https://gapgpt.ir/v1",
+    "https://api.gapgpt.ir/v1",
   );
   const save = await fetch(`${base}/api/admin/providers`, {
     method: "POST",
@@ -81,6 +81,15 @@ test("local demo/admin login, role isolation, and server-only provider keys", as
     0,
     "provider cannot be persisted before its model list was fetched",
   );
+  const presets = (
+    await fetch(`${base}/api/admin/overview`, { headers: adminHeaders }).then(
+      (response) => response.json(),
+    )
+  ).presets;
+  assert.equal(
+    presets.find((preset) => preset.id === "gapgpt").baseUrl,
+    "https://api.gapgpt.ir/v1",
+  );
   const chatSetup = {
     presetId: "custom",
     name: "Mock chat provider",
@@ -92,8 +101,27 @@ test("local demo/admin login, role isolation, and server-only provider keys", as
   const fetchedChatModels = await fetch(`${base}/api/admin/providers/models`, {
     method: "POST",
     headers: adminHeaders,
-    body: JSON.stringify(chatSetup),
+    body: JSON.stringify({
+      ...chatSetup,
+      registerManualModel: true,
+      manualModel: "mock-chat-1",
+    }),
   }).then((response) => response.json());
+  assert.deepEqual(fetchedChatModels.models, ["mock-chat-1"]);
+  const unsavedChatTest = await fetch(`${base}/api/admin/providers/test`, {
+    method: "POST",
+    headers: adminHeaders,
+    body: JSON.stringify({
+      ...chatSetup,
+      model: "mock-chat-1",
+      prompt: "سلام",
+    }),
+  });
+  assert.equal(
+    unsavedChatTest.status,
+    200,
+    "unsaved settings can be tested before saving",
+  );
   const savedChatResponse = await fetch(`${base}/api/admin/providers`, {
     method: "POST",
     headers: adminHeaders,

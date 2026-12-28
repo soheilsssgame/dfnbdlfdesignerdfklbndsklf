@@ -2599,6 +2599,11 @@ function AdminConsole({ csrfToken, onLogout }) {
     ].some((key) => Object.hasOwn(updates, key));
     if (affectsModelList)
       (purpose === "image" ? setImageModelsToken : setModelsToken)("");
+    if (Object.hasOwn(updates, "model")) {
+      const knownModels = purpose === "image" ? imageModels : models;
+      if (!knownModels.includes(updates.model))
+        (purpose === "image" ? setImageModelsToken : setModelsToken)("");
+    }
   };
   const saveProvider = async (event, purpose = "chat") => {
     event.preventDefault();
@@ -2642,6 +2647,34 @@ function AdminConsole({ csrfToken, onLogout }) {
     setModelsFor([]);
     setTokenFor("");
     if (purpose === "image") setImageEnabled(true);
+  };
+  const registerManualModel = async (purpose = "chat") => {
+    const isImage = purpose === "image";
+    const currentForm = selectedForm(purpose);
+    const setModelsFor = isImage ? setImageModels : setModels;
+    const setTokenFor = isImage ? setImageModelsToken : setModelsToken;
+    setBusy(true);
+    setError("");
+    try {
+      const out = await api("/api/admin/providers/models", {
+        method: "POST",
+        body: JSON.stringify({
+          ...currentForm,
+          imageGeneration: isImage,
+          registerManualModel: true,
+          manualModel: currentForm.model,
+        }),
+      });
+      setModelsFor(out.models);
+      setTokenFor(out.modelsToken);
+      setNotice(
+        `مدل دستی «${currentForm.model}» برای ${isImage ? "تصویر" : "چت"} ثبت شد؛ حالا اتصال را ذخیره کن.`,
+      );
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
   };
   const fetchModels = async (purpose = "chat") => {
     const isImage = purpose === "image";
@@ -2716,13 +2749,18 @@ function AdminConsole({ csrfToken, onLogout }) {
     setOutput("");
     setError("");
     try {
-      const out = await api(
-        `/api/admin/providers/${encodeURIComponent(currentForm.id)}/test`,
-        {
-          method: "POST",
-          body: JSON.stringify({ model: currentForm.model, prompt }),
-        },
-      );
+      const testPath = currentForm.id
+        ? `/api/admin/providers/${encodeURIComponent(currentForm.id)}/test`
+        : "/api/admin/providers/test";
+      const out = await api(testPath, {
+        method: "POST",
+        body: JSON.stringify({
+          ...currentForm,
+          imageGeneration: isImage,
+          model: currentForm.model,
+          prompt,
+        }),
+      });
       setOutput(out.text);
       setNotice(
         `${isImage ? "تست تصویر" : "تست چت"} موفق · ${out.latencyMs}ms`,
@@ -2849,13 +2887,7 @@ function AdminConsole({ csrfToken, onLogout }) {
                             ? "provider-active"
                             : "provider-activate"
                         }
-                        disabled={
-                          busy ||
-                          provider.active ||
-                          !provider.configured ||
-                          !provider.model ||
-                          !provider.verifiedAt
-                        }
+                        disabled={busy || provider.active}
                         onClick={() => activateProvider(provider.id, "chat")}
                       >
                         {provider.active ? "فعال برای چت" : "فعال‌سازی چت"}
@@ -2939,43 +2971,47 @@ function AdminConsole({ csrfToken, onLogout }) {
               </label>
               <label>
                 مدل چت
-                <select
-                  dir="ltr"
-                  value={form.model || ""}
-                  disabled={!modelsTokenState || !models.length}
-                  onChange={(event) =>
-                    setForm({ ...form, model: event.target.value })
-                  }
-                  required
-                >
-                  <option value="">ابتدا مدل‌های چت را دریافت کنید</option>
-                  {models.map((model) => (
-                    <option key={model} value={model}>
-                      {model}
-                    </option>
-                  ))}
-                </select>
+                <>
+                  <input
+                    dir="ltr"
+                    list="chat-model-options"
+                    value={form.model || ""}
+                    onChange={(event) =>
+                      updateForm("chat", { model: event.target.value })
+                    }
+                    placeholder="مثلاً gapgpt-gemma-26b-a4b"
+                    required
+                  />
+                  <datalist id="chat-model-options">
+                    {models.map((model) => (
+                      <option key={model} value={model} />
+                    ))}
+                  </datalist>
+                </>
               </label>
               <div className="admin-actions">
                 <button
                   type="button"
                   className="secondary-btn"
-                  disabled={busy || !form.baseUrl || (!form.apiKey && !form.id)}
+                  disabled={busy}
                   onClick={() => fetchModels("chat")}
                 >
                   {busy
                     ? "در حال دریافت…"
                     : modelsTokenState
                       ? `مدل‌های چت دریافت شد (${models.length})`
-                      : "۱) دریافت مدل‌های چت"}
+                      : "دریافت مدل‌های چت"}
                 </button>
                 <button
-                  className="primary-btn"
-                  disabled={
-                    busy || !modelsTokenState || !models.includes(form.model)
-                  }
+                  type="button"
+                  className="secondary-btn"
+                  disabled={busy}
+                  onClick={() => registerManualModel("chat")}
                 >
-                  {busy ? "در حال ذخیره…" : "۲) ذخیره اتصال چت"}
+                  ثبت شناسهٔ مدل دستی
+                </button>
+                <button className="primary-btn" disabled={busy}>
+                  {busy ? "در حال ذخیره…" : "ذخیره اتصال چت"}
                 </button>
               </div>
               {!modelsTokenState && (
@@ -2996,7 +3032,7 @@ function AdminConsole({ csrfToken, onLogout }) {
               </label>
               <button
                 className="primary-btn test-btn"
-                disabled={busy || !form.id || !form.model}
+                disabled={busy}
                 onClick={() => test("chat")}
               >
                 {busy ? "در حال تست…" : "ارسال تست چت"}
@@ -3061,13 +3097,7 @@ function AdminConsole({ csrfToken, onLogout }) {
                                 ? "provider-active"
                                 : "provider-activate"
                             }
-                            disabled={
-                              busy ||
-                              provider.activeImage ||
-                              !provider.configured ||
-                              !provider.model ||
-                              !provider.verifiedAt
-                            }
+                            disabled={busy || provider.activeImage}
                             onClick={() =>
                               activateProvider(provider.id, "image")
                             }
@@ -3168,54 +3198,47 @@ function AdminConsole({ csrfToken, onLogout }) {
                   </label>
                   <label>
                     مدل تولید تصویر
-                    <select
-                      dir="ltr"
-                      value={imageForm.model || ""}
-                      disabled={!imageModelsToken || !imageModels.length}
-                      onChange={(event) =>
-                        setImageForm({
-                          ...imageForm,
-                          model: event.target.value,
-                        })
-                      }
-                      required
-                    >
-                      <option value="">
-                        ابتدا مدل‌های تصویر را دریافت کنید
-                      </option>
-                      {imageModels.map((model) => (
-                        <option key={model} value={model}>
-                          {model}
-                        </option>
-                      ))}
-                    </select>
+                    <>
+                      <input
+                        dir="ltr"
+                        list="image-model-options"
+                        value={imageForm.model || ""}
+                        onChange={(event) =>
+                          updateForm("image", { model: event.target.value })
+                        }
+                        placeholder="شناسهٔ مدل تصویری"
+                        required
+                      />
+                      <datalist id="image-model-options">
+                        {imageModels.map((model) => (
+                          <option key={model} value={model} />
+                        ))}
+                      </datalist>
+                    </>
                   </label>
                   <div className="admin-actions">
                     <button
                       type="button"
                       className="secondary-btn"
-                      disabled={
-                        busy ||
-                        !imageForm.baseUrl ||
-                        (!imageForm.apiKey && !imageForm.id)
-                      }
+                      disabled={busy}
                       onClick={() => fetchModels("image")}
                     >
                       {busy
                         ? "در حال دریافت…"
                         : imageModelsToken
                           ? `مدل‌های تصویر دریافت شد (${imageModels.length})`
-                          : "۱) دریافت مدل‌های تصویر"}
+                          : "دریافت مدل‌های تصویر"}
                     </button>
                     <button
-                      className="primary-btn"
-                      disabled={
-                        busy ||
-                        !imageModelsToken ||
-                        !imageModels.includes(imageForm.model)
-                      }
+                      type="button"
+                      className="secondary-btn"
+                      disabled={busy}
+                      onClick={() => registerManualModel("image")}
                     >
-                      {busy ? "در حال ذخیره…" : "۲) ذخیره اتصال تصویر"}
+                      ثبت شناسهٔ مدل دستی
+                    </button>
+                    <button className="primary-btn" disabled={busy}>
+                      {busy ? "در حال ذخیره…" : "ذخیره اتصال تصویر"}
                     </button>
                   </div>
                 </form>
@@ -3237,7 +3260,7 @@ function AdminConsole({ csrfToken, onLogout }) {
                   </label>
                   <button
                     className="primary-btn test-btn"
-                    disabled={busy || !imageForm.id || !imageForm.model}
+                    disabled={busy}
                     onClick={() => test("image")}
                   >
                     {busy ? "در حال تست تصویر…" : "تولید تصویر آزمایشی"}

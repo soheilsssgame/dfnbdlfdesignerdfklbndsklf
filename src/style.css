@@ -2780,7 +2780,19 @@ button:disabled {
 }
 
 .provider-admin-grid {
-  grid-template-columns: minmax(0, 1fr);
+  direction: ltr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  max-width: 1320px;
+}
+.provider-admin-grid > .admin-card {
+  direction: rtl;
+}
+@media (max-width: 1050px) {
+  .provider-admin-grid {
+    grid-template-columns: minmax(0, 1fr);
+    direction: rtl;
+  }
 }
 .provider-test-box {
   display: grid;
