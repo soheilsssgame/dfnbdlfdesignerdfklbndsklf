@@ -81,6 +81,49 @@ test("local demo/admin login, role isolation, and server-only provider keys", as
     0,
     "provider cannot be persisted before its model list was fetched",
   );
+  const chatSetup = {
+    presetId: "custom",
+    name: "Mock chat provider",
+    baseUrl: "https://mock-provider.example/v1",
+    modelsPath: "/models",
+    apiKey: "separate-chat-secret",
+    imageGeneration: false,
+  };
+  const fetchedChatModels = await fetch(`${base}/api/admin/providers/models`, {
+    method: "POST",
+    headers: adminHeaders,
+    body: JSON.stringify(chatSetup),
+  }).then((response) => response.json());
+  const savedChatResponse = await fetch(`${base}/api/admin/providers`, {
+    method: "POST",
+    headers: adminHeaders,
+    body: JSON.stringify({
+      ...chatSetup,
+      model: "mock-chat-1",
+      modelsToken: fetchedChatModels.modelsToken,
+    }),
+  });
+  assert.equal(savedChatResponse.status, 200);
+  const savedChatProvider = (await savedChatResponse.json()).provider;
+  const chatTest = await fetch(
+    `${base}/api/admin/providers/${encodeURIComponent(savedChatProvider.id)}/test`,
+    {
+      method: "POST",
+      headers: adminHeaders,
+      body: JSON.stringify({ model: "mock-chat-1", prompt: "سلام" }),
+    },
+  );
+  assert.equal(chatTest.status, 200);
+  const chatActivation = await fetch(
+    `${base}/api/admin/providers/${encodeURIComponent(savedChatProvider.id)}/activate`,
+    {
+      method: "POST",
+      headers: adminHeaders,
+      body: JSON.stringify({ purpose: "chat" }),
+    },
+  );
+  assert.equal(chatActivation.status, 200);
+
   const imageSetup = {
     presetId: "custom",
     name: "Mock image provider",
@@ -119,6 +162,10 @@ test("local demo/admin login, role isolation, and server-only provider keys", as
     JSON.stringify(savedImageProvider).includes("server-secret-test"),
     false,
   );
+  assert.equal(
+    JSON.stringify(savedImageProvider).includes("separate-chat-secret"),
+    false,
+  );
   const imageProviderTest = await fetch(
     `${base}/api/admin/providers/${encodeURIComponent(savedImageProvider.id)}/test`,
     {
@@ -144,17 +191,32 @@ test("local demo/admin login, role isolation, and server-only provider keys", as
   const healthAfterImageSetup = await fetch(`${base}/api/health`).then((r) =>
     r.json(),
   );
+  assert.equal(healthAfterImageSetup.modelConfigured, true);
   assert.equal(
-    healthAfterImageSetup.modelConfigured,
-    false,
-    "image model does not replace the general chat provider",
+    healthAfterImageSetup.model,
+    "mock-chat-1",
+    "image activation does not overwrite the independent chat model",
   );
   assert.equal(healthAfterImageSetup.imageModelConfigured, true);
   assert.equal(healthAfterImageSetup.imageModel, "mock-image-1");
+  const disableImageProvider = await fetch(
+    `${base}/api/admin/providers/${encodeURIComponent(savedImageProvider.id)}/deactivate`,
+    {
+      method: "POST",
+      headers: adminHeaders,
+      body: JSON.stringify({ purpose: "image" }),
+    },
+  );
+  assert.equal(disableImageProvider.status, 200);
+  const healthAfterImageDisable = await fetch(`${base}/api/health`).then((r) =>
+    r.json(),
+  );
+  assert.equal(healthAfterImageDisable.imageModelConfigured, false);
+  assert.equal(healthAfterImageDisable.modelConfigured, true);
   assert.equal(
-    (await fetch(`${base}/api/health`).then((r) => r.json())).modelConfigured,
-    false,
-    "image-only provider does not turn on general chat",
+    healthAfterImageDisable.model,
+    "mock-chat-1",
+    "disabling image generation leaves chat provider active",
   );
   const createUser = await fetch(`${base}/api/admin/users`, {
     method: "POST",

@@ -235,7 +235,7 @@ function App() {
           setAuthPhase("admin");
           return;
         }
-        if (authData.local) {
+        if (authData.local && !healthData.localMode) {
           setDemoMode(true);
           projectBaseline.current.clear();
           setProjects([]);
@@ -2493,21 +2493,38 @@ function AdminConsole({ csrfToken, onLogout }) {
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState({
     presetId: "openai",
-    name: "OpenAI",
+    name: "OpenAI Chat",
+    baseUrl: "https://api.openai.com/v1",
+    modelsPath: "/models",
+    apiKey: "",
+    model: "",
+    enabled: true,
+    imageGeneration: false,
+  });
+  const [imageForm, setImageForm] = useState({
+    presetId: "openai",
+    name: "OpenAI Image",
     baseUrl: "https://api.openai.com/v1",
     modelsPath: "/models",
     imagePath: "/images/generations",
     apiKey: "",
     model: "",
     enabled: true,
-    imageGeneration: false,
+    imageGeneration: true,
   });
+  const [imageEnabled, setImageEnabled] = useState(null);
   const [models, setModels] = useState([]);
-  const [modelsToken, setModelsToken] = useState("");
+  const [imageModels, setImageModels] = useState([]);
+  const [modelsTokenState, setModelsToken] = useState("");
+  const [imageModelsToken, setImageModelsToken] = useState("");
   const [testPrompt, setTestPrompt] = useState(
-    "سلام، لطفاً خودت را کوتاه معرفی کن.",
+    "سلام، لطفاً در یک جمله خودت را معرفی کن.",
+  );
+  const [imageTestPrompt, setImageTestPrompt] = useState(
+    "یک تصویر ساده و تمیز برای آزمایش مدل بساز.",
   );
   const [testOutput, setTestOutput] = useState("");
+  const [imageTestOutput, setImageTestOutput] = useState("");
   const api = async (path, options = {}) => {
     const r = await fetch(path, {
       credentials: "same-origin",
@@ -2526,7 +2543,13 @@ function AdminConsole({ csrfToken, onLogout }) {
   };
   const load = async () => {
     try {
-      setData(await api("/api/admin/overview"));
+      const overview = await api("/api/admin/overview");
+      setData(overview);
+      setImageEnabled((current) =>
+        current === null
+          ? overview.providers.some((provider) => provider.imageGeneration)
+          : current,
+      );
       setError("");
     } catch (e) {
       setError(e.message);
@@ -2535,52 +2558,72 @@ function AdminConsole({ csrfToken, onLogout }) {
   useEffect(() => {
     load();
   }, []);
-  const presetChange = (presetId) => {
+  const selectedForm = (purpose) => (purpose === "image" ? imageForm : form);
+  const updateSelectedForm = (purpose, update) => {
+    const setSelected = purpose === "image" ? setImageForm : setForm;
+    setSelected((current) => ({ ...current, ...update }));
+  };
+  const presetChange = (presetId, purpose = "chat") => {
     const preset = data?.presets.find((p) => p.id === presetId);
-    setForm((f) => ({
-      ...f,
+    const isImage = purpose === "image";
+    const setSelected = isImage ? setImageForm : setForm;
+    const setModelsFor = isImage ? setImageModels : setModels;
+    const setTokenFor = isImage ? setImageModelsToken : setModelsToken;
+    setSelected({
       id: "",
       presetId,
-      name: preset?.name || "",
+      name: isImage
+        ? `${preset?.name || "Provider"} Image`
+        : preset?.name || "",
       baseUrl: preset?.baseUrl || "",
       modelsPath: preset?.modelsPath || "/models",
-      imagePath: "/images/generations",
+      ...(isImage ? { imagePath: "/images/generations" } : {}),
       apiKey: "",
       model: "",
       enabled: true,
-      imageGeneration: false,
-    }));
-    setModels([]);
-    setModelsToken("");
+      imageGeneration: isImage,
+    });
+    setModelsFor([]);
+    setTokenFor("");
   };
-  const updateForm = (updates) => {
-    setForm((current) => ({ ...current, ...updates }));
-    if (
-      [
-        "baseUrl",
-        "modelsPath",
-        "imagePath",
-        "apiKey",
-        "imageGeneration",
-        "presetId",
-        "id",
-      ].some((key) => Object.hasOwn(updates, key))
-    )
-      setModelsToken("");
+  const updateForm = (purpose, updates) => {
+    updateSelectedForm(purpose, updates);
+    const affectsModelList = [
+      "baseUrl",
+      "modelsPath",
+      "imagePath",
+      "apiKey",
+      "imageGeneration",
+      "presetId",
+      "id",
+    ].some((key) => Object.hasOwn(updates, key));
+    if (affectsModelList)
+      (purpose === "image" ? setImageModelsToken : setModelsToken)("");
   };
-  const saveProvider = async (e) => {
-    e.preventDefault();
+  const saveProvider = async (event, purpose = "chat") => {
+    event.preventDefault();
+    const isImage = purpose === "image";
+    const currentForm = selectedForm(purpose);
+    const token = isImage ? imageModelsToken : modelsTokenState;
+    const setSelected = isImage ? setImageForm : setForm;
+    const setTokenFor = isImage ? setImageModelsToken : setModelsToken;
     setBusy(true);
     setError("");
     try {
       const out = await api("/api/admin/providers", {
         method: "POST",
-        body: JSON.stringify({ ...form, modelsToken }),
+        body: JSON.stringify({
+          ...currentForm,
+          imageGeneration: isImage,
+          modelsToken: token,
+        }),
       });
-      setForm({ ...out.provider, apiKey: "" });
-      setModelsToken("");
+      setSelected({ ...out.provider, apiKey: "", imageGeneration: isImage });
+      setTokenFor("");
       setNotice(
-        "پیکربندی سرویس ذخیره شد؛ برای فعال‌شدن، تست اتصال را اجرا کن.",
+        isImage
+          ? "اتصال مستقل تولید تصویر ذخیره شد؛ تست تصویر جداگانه اجرا کن."
+          : "اتصال مدل عمومی ذخیره شد؛ تست چت را جداگانه اجرا کن.",
       );
       await load();
     } catch (e) {
@@ -2589,30 +2632,59 @@ function AdminConsole({ csrfToken, onLogout }) {
       setBusy(false);
     }
   };
-  const chooseProvider = (p) => {
-    setForm({ ...p, presetId: p.presetId, apiKey: "" });
-    setModels([]);
-    setModelsToken("");
+  const chooseProvider = (provider) => {
+    const purpose = provider.imageGeneration ? "image" : "chat";
+    const setSelected = purpose === "image" ? setImageForm : setForm;
+    const setModelsFor = purpose === "image" ? setImageModels : setModels;
+    const setTokenFor =
+      purpose === "image" ? setImageModelsToken : setModelsToken;
+    setSelected({ ...provider, presetId: provider.presetId, apiKey: "" });
+    setModelsFor([]);
+    setTokenFor("");
+    if (purpose === "image") setImageEnabled(true);
   };
-  const fetchModels = async () => {
+  const fetchModels = async (purpose = "chat") => {
+    const isImage = purpose === "image";
+    const currentForm = selectedForm(purpose);
+    const setModelsFor = isImage ? setImageModels : setModels;
+    const setTokenFor = isImage ? setImageModelsToken : setModelsToken;
     setBusy(true);
     setError("");
-    setModelsToken("");
+    setTokenFor("");
     try {
       const out = await api("/api/admin/providers/models", {
         method: "POST",
-        body: JSON.stringify(form),
+        body: JSON.stringify({ ...currentForm, imageGeneration: isImage }),
       });
-      setModels(out.models);
-      setModelsToken(out.modelsToken);
+      setModelsFor(out.models);
+      setTokenFor(out.modelsToken);
       setNotice(
-        `${out.models.length} مدل دریافت شد؛ حالا مدل را انتخاب و ذخیره کن.`,
+        `${out.models.length} ${isImage ? "مدل تصویر" : "مدل چت"} دریافت شد؛ همان اتصال را انتخاب و ذخیره کن.`,
       );
     } catch (e) {
-      setModels([]);
+      setModelsFor([]);
       setError(e.message);
     } finally {
       setBusy(false);
+    }
+  };
+  const toggleImageConfig = async (enabled) => {
+    setImageEnabled(enabled);
+    if (enabled) return;
+    const activeImage = data?.providers.find(
+      (provider) => provider.activeImage,
+    );
+    if (!activeImage) return;
+    try {
+      await api(
+        `/api/admin/providers/${encodeURIComponent(activeImage.id)}/deactivate`,
+        { method: "POST", body: JSON.stringify({ purpose: "image" }) },
+      );
+      setNotice("مدل مستقل تصویر غیرفعال شد؛ تنظیمات ذخیره‌شده باقی ماند.");
+      await load();
+    } catch (e) {
+      setError(e.message);
+      setImageEnabled(true);
     }
   };
   const activateProvider = async (id, purpose = "chat") => {
@@ -2635,19 +2707,26 @@ function AdminConsole({ csrfToken, onLogout }) {
       setBusy(false);
     }
   };
-  const test = async () => {
+  const test = async (purpose = "chat") => {
+    const isImage = purpose === "image";
+    const currentForm = selectedForm(purpose);
+    const setOutput = isImage ? setImageTestOutput : setTestOutput;
+    const prompt = isImage ? imageTestPrompt : testPrompt;
     setBusy(true);
-    setTestOutput("");
+    setOutput("");
+    setError("");
     try {
       const out = await api(
-        `/api/admin/providers/${encodeURIComponent(form.id)}/test`,
+        `/api/admin/providers/${encodeURIComponent(currentForm.id)}/test`,
         {
           method: "POST",
-          body: JSON.stringify({ model: form.model, prompt: testPrompt }),
+          body: JSON.stringify({ model: currentForm.model, prompt }),
         },
       );
-      setTestOutput(out.text);
-      setNotice(`اتصال موفق · ${out.latencyMs}ms`);
+      setOutput(out.text);
+      setNotice(
+        `${isImage ? "تست تصویر" : "تست چت"} موفق · ${out.latencyMs}ms`,
+      );
       await load();
     } catch (e) {
       setError(e.message);
@@ -2687,6 +2766,7 @@ function AdminConsole({ csrfToken, onLogout }) {
     }
   };
   const active = data?.providers.find((p) => p.id === form.id);
+  const activeImage = data?.providers.find((p) => p.id === imageForm.id);
   return (
     <main className="admin-shell" dir="rtl">
       <header className="admin-top">
@@ -2726,92 +2806,83 @@ function AdminConsole({ csrfToken, onLogout }) {
       {error && <div className="admin-error">{error}</div>}
       {notice && <div className="admin-notice">{notice}</div>}
       <div className="admin-caveat">
-        دموی مدیریتی: تنظیمات و رخدادهای مصرف فعلاً در حافظهٔ سرور هستند و با
-        راه‌اندازی مجدد پاک می‌شوند. برای محیط عملیاتی رمزهای ورود و ذخیره‌سازی
-        رمزگذاری‌شده را در سرور پیکربندی کنید.
+        ذخیره‌سازی تنظیمات: {data?.storage || "در حال بررسی…"}. کلیدهای API فقط
+        روی backend نگه‌داری می‌شوند و هیچ‌وقت به مرورگر برنمی‌گردند.
       </div>
       {tab === "providers" && (
-        <div className="admin-grid">
+        <div className="admin-grid provider-admin-grid">
           <section className="admin-card">
             <div className="provider-list-heading">
-              <h2>پیکربندی و انتخاب سرویس</h2>
+              <h2>مدل گفتگوی عمومی</h2>
               <button
                 type="button"
                 className="secondary-btn"
-                onClick={() => presetChange(form.presetId || "openai")}
+                onClick={() => presetChange(form.presetId || "openai", "chat")}
               >
-                اتصال تازه
+                اتصال چت تازه
               </button>
             </div>
+            <p>
+              این اتصال فقط برای گفتگو، پاسخ به منابع و ویرایش سند استفاده
+              می‌شود.
+            </p>
             <div className="provider-list">
-              {(data?.providers || []).map((p) => (
-                <div className="provider-row" key={p.id}>
-                  <button onClick={() => chooseProvider(p)}>
-                    <b>{p.name}</b>
-                    <small>
-                      {p.verifiedAt
-                        ? "اتصال تست و تأیید شد"
-                        : p.configured
-                          ? "کلید ثبت است · تست نشده"
-                          : "کلید ثبت نشده"}{" "}
-                      · {p.model || "مدلی انتخاب نشده"}
-                    </small>
-                  </button>
-                  <div className="provider-controls">
-                    <button
-                      className={
-                        p.active ? "provider-active" : "provider-activate"
-                      }
-                      disabled={
-                        busy ||
-                        p.active ||
-                        !p.configured ||
-                        !p.model ||
-                        !p.verifiedAt
-                      }
-                      onClick={() => activateProvider(p.id, "chat")}
-                    >
-                      {p.active ? "فعال برای چت عمومی" : "فعال‌سازی چت"}
+              {(data?.providers || [])
+                .filter((provider) => !provider.imageGeneration)
+                .map((provider) => (
+                  <div className="provider-row" key={provider.id}>
+                    <button onClick={() => chooseProvider(provider)}>
+                      <b>{provider.name}</b>
+                      <small>
+                        {provider.verifiedAt
+                          ? "اتصال تست و تأیید شد"
+                          : provider.configured
+                            ? "کلید ثبت است · تست نشده"
+                            : "کلید ثبت نشده"}{" "}
+                        · {provider.model || "مدلی انتخاب نشده"}
+                      </small>
                     </button>
-                    {p.imageGeneration && (
+                    <div className="provider-controls">
                       <button
                         className={
-                          p.activeImage
+                          provider.active
                             ? "provider-active"
                             : "provider-activate"
                         }
                         disabled={
                           busy ||
-                          p.activeImage ||
-                          !p.configured ||
-                          !p.model ||
-                          !p.verifiedAt
+                          provider.active ||
+                          !provider.configured ||
+                          !provider.model ||
+                          !provider.verifiedAt
                         }
-                        onClick={() => activateProvider(p.id, "image")}
+                        onClick={() => activateProvider(provider.id, "chat")}
                       >
-                        {p.activeImage ? "فعال برای تصویر" : "فعال‌سازی تصویر"}
+                        {provider.active ? "فعال برای چت" : "فعال‌سازی چت"}
                       </button>
-                    )}
-                    <button
-                      className="icon-danger"
-                      onClick={() => removeProvider(p.id)}
-                    >
-                      حذف
-                    </button>
+                      <button
+                        className="icon-danger"
+                        onClick={() => removeProvider(provider.id)}
+                      >
+                        حذف
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ))}
+                ))}
             </div>
-            <form className="admin-form" onSubmit={saveProvider}>
+            <form
+              className="admin-form"
+              onSubmit={(event) => saveProvider(event, "chat")}
+            >
               <label>
                 ارائه‌دهنده
                 <select
                   value={form.presetId || "custom"}
-                  onChange={(e) => presetChange(e.target.value)}
+                  onChange={(event) => presetChange(event.target.value, "chat")}
                 >
-                  {(data?.presets || []).map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
+                  {(data?.presets || []).map((preset) => (
+                    <option key={preset.id} value={preset.id}>
+                      {preset.name}
                     </option>
                   ))}
                 </select>
@@ -2820,7 +2891,9 @@ function AdminConsole({ csrfToken, onLogout }) {
                 نام نمایشی
                 <input
                   value={form.name || ""}
-                  onChange={(e) => updateForm({ name: e.target.value })}
+                  onChange={(event) =>
+                    updateForm("chat", { name: event.target.value })
+                  }
                   required
                 />
               </label>
@@ -2829,7 +2902,9 @@ function AdminConsole({ csrfToken, onLogout }) {
                 <input
                   dir="ltr"
                   value={form.baseUrl || ""}
-                  onChange={(e) => updateForm({ baseUrl: e.target.value })}
+                  onChange={(event) =>
+                    updateForm("chat", { baseUrl: event.target.value })
+                  }
                   required
                 />
               </label>
@@ -2838,26 +2913,15 @@ function AdminConsole({ csrfToken, onLogout }) {
                 <input
                   dir="ltr"
                   value={form.modelsPath || "/models"}
-                  onChange={(e) => updateForm({ modelsPath: e.target.value })}
+                  onChange={(event) =>
+                    updateForm("chat", { modelsPath: event.target.value })
+                  }
                   placeholder="/models"
                 />
               </label>
-              {form.imageGeneration && (
-                <label>
-                  مسیر تولید تصویر
-                  <input
-                    dir="ltr"
-                    value={form.imagePath || "/images/generations"}
-                    onChange={(e) => updateForm({ imagePath: e.target.value })}
-                    placeholder="/images/generations"
-                  />
-                </label>
-              )}
               <label>
                 API key{" "}
-                <span className="muted">
-                  (فقط ارسال به سرور؛ هرگز بازخوانی نمی‌شود)
-                </span>
+                <span className="muted">(فقط سمت سرور نگه‌داری می‌شود)</span>
                 <input
                   dir="ltr"
                   type="password"
@@ -2865,112 +2929,332 @@ function AdminConsole({ csrfToken, onLogout }) {
                   placeholder={
                     active?.configured
                       ? "کلید فعلی محفوظ است؛ برای تعویض وارد کنید"
-                      : "sk-…"
+                      : "کلید چت"
                   }
                   value={form.apiKey || ""}
-                  onChange={(e) => updateForm({ apiKey: e.target.value })}
+                  onChange={(event) =>
+                    updateForm("chat", { apiKey: event.target.value })
+                  }
                 />
               </label>
               <label>
-                مدل انتخابی
+                مدل چت
                 <select
                   dir="ltr"
                   value={form.model || ""}
-                  disabled={!modelsToken || !models.length}
-                  onChange={(e) => setForm({ ...form, model: e.target.value })}
+                  disabled={!modelsTokenState || !models.length}
+                  onChange={(event) =>
+                    setForm({ ...form, model: event.target.value })
+                  }
                   required
                 >
-                  <option value="">ابتدا مدل‌ها را دریافت کنید</option>
-                  {models.map((m) => (
-                    <option key={m} value={m}>
-                      {m}
+                  <option value="">ابتدا مدل‌های چت را دریافت کنید</option>
+                  {models.map((model) => (
+                    <option key={model} value={model}>
+                      {model}
                     </option>
                   ))}
                 </select>
-              </label>
-              <label className="provider-image-toggle">
-                <input
-                  type="checkbox"
-                  checked={Boolean(form.imageGeneration)}
-                  onChange={(e) =>
-                    updateForm({ imageGeneration: e.target.checked })
-                  }
-                />
-                <span>
-                  <b>این اتصال برای تولید تصویر است</b>
-                  <small>
-                    کلید، provider و مدل تصویر مستقل از مدل گفتگوی عمومی ذخیره
-                    می‌شوند.
-                  </small>
-                </span>
               </label>
               <div className="admin-actions">
                 <button
                   type="button"
                   className="secondary-btn"
                   disabled={busy || !form.baseUrl || (!form.apiKey && !form.id)}
-                  onClick={fetchModels}
+                  onClick={() => fetchModels("chat")}
                 >
                   {busy
                     ? "در حال دریافت…"
-                    : modelsToken
-                      ? `مدل‌ها دریافت شد (${models.length})`
-                      : "۱) دریافت مدل‌ها"}
+                    : modelsTokenState
+                      ? `مدل‌های چت دریافت شد (${models.length})`
+                      : "۱) دریافت مدل‌های چت"}
                 </button>
                 <button
                   className="primary-btn"
                   disabled={
-                    busy || !modelsToken || !models.includes(form.model)
+                    busy || !modelsTokenState || !models.includes(form.model)
                   }
                 >
-                  {busy ? "در حال ذخیره…" : "۲) ذخیرهٔ پیکربندی"}
+                  {busy ? "در حال ذخیره…" : "۲) ذخیره اتصال چت"}
                 </button>
               </div>
-              {!modelsToken && (
+              {!modelsTokenState && (
                 <small className="admin-form-hint">
-                  برای جلوگیری از ذخیرهٔ آدرس یا مدل اشتباه، ابتدا با همین
-                  provider و کلید فهرست مدل‌ها را دریافت کنید.
+                  فهرست مدل‌ها و کلید چت مستقل از پیکربندی تولید تصویر است.
                 </small>
               )}
             </form>
+            <div className="provider-test-box">
+              <h3>تست مستقل مدل چت</h3>
+              <label>
+                پیام آزمایشی
+                <textarea
+                  rows="3"
+                  value={testPrompt}
+                  onChange={(event) => setTestPrompt(event.target.value)}
+                />
+              </label>
+              <button
+                className="primary-btn test-btn"
+                disabled={busy || !form.id || !form.model}
+                onClick={() => test("chat")}
+              >
+                {busy ? "در حال تست…" : "ارسال تست چت"}
+              </button>
+              {testOutput && <pre className="admin-output">{testOutput}</pre>}
+            </div>
           </section>
-          <section className="admin-card">
-            <h2>
-              {form.imageGeneration ? "تست تولید تصویر" : "تست اتصال و چت"}
-            </h2>
-            <p>
-              {form.imageGeneration
-                ? "این تست واقعاً یک تصویر آزمایشی تولید می‌کند و ممکن است هزینه داشته باشد."
-                : "ارسال درخواست واقعی به مدل منتخب با کلید ذخیره‌شده روی سرور."}
-            </p>
-            <label>
-              {form.imageGeneration
-                ? "شرح تست (درخواست واقعی تصویر)"
-                : "پیام آزمایشی"}
-              <textarea
-                rows="4"
-                value={testPrompt}
-                onChange={(e) => setTestPrompt(e.target.value)}
+
+          <section className="admin-card image-provider-card">
+            <label className="provider-image-toggle image-provider-switch">
+              <input
+                type="checkbox"
+                checked={Boolean(imageEnabled)}
+                onChange={(event) => toggleImageConfig(event.target.checked)}
               />
+              <span>
+                <b>استفاده از مدل مستقل برای تولید تصویر</b>
+                <small>
+                  با فعال‌کردن، فرم جداگانه با provider، API key، مدل و تست
+                  اختصاصی تصویر باز می‌شود؛ اتصال چت بالا دست‌نخورده می‌ماند.
+                </small>
+              </span>
             </label>
-            <button
-              className="primary-btn test-btn"
-              disabled={busy || !form.id || !form.model}
-              onClick={test}
-            >
-              {busy
-                ? "در حال تست…"
-                : form.imageGeneration
-                  ? "تولید تصویر آزمایشی"
-                  : "ارسال تست"}
-            </button>
-            {testOutput && <pre className="admin-output">{testOutput}</pre>}
-            <p className="muted">
-              وضعیت:{" "}
-              {active?.configured
-                ? "کلید موجود است"
-                : "برای این پیکربندی هنوز کلیدی ثبت نشده"}
-            </p>
+            {imageEnabled && (
+              <>
+                <div className="provider-list-heading">
+                  <h2>اتصال مستقل تولید تصویر</h2>
+                  <button
+                    type="button"
+                    className="secondary-btn"
+                    onClick={() =>
+                      presetChange(imageForm.presetId || "openai", "image")
+                    }
+                  >
+                    اتصال تصویر تازه
+                  </button>
+                </div>
+                <p>
+                  این پیکربندی و کلید با مدل چت جداست. برای فعال‌شدن، فهرست مدل
+                  تصویر را بگیر، ذخیره کن، تست تصویر را بزن و سپس فعالش کن.
+                </p>
+                <div className="provider-list">
+                  {(data?.providers || [])
+                    .filter((provider) => provider.imageGeneration)
+                    .map((provider) => (
+                      <div className="provider-row" key={provider.id}>
+                        <button onClick={() => chooseProvider(provider)}>
+                          <b>{provider.name}</b>
+                          <small>
+                            {provider.verifiedAt
+                              ? "تولید تصویر تست شده"
+                              : provider.configured
+                                ? "کلید ثبت است · تست نشده"
+                                : "کلید ثبت نشده"}{" "}
+                            · {provider.model || "مدلی انتخاب نشده"}
+                          </small>
+                        </button>
+                        <div className="provider-controls">
+                          <button
+                            className={
+                              provider.activeImage
+                                ? "provider-active"
+                                : "provider-activate"
+                            }
+                            disabled={
+                              busy ||
+                              provider.activeImage ||
+                              !provider.configured ||
+                              !provider.model ||
+                              !provider.verifiedAt
+                            }
+                            onClick={() =>
+                              activateProvider(provider.id, "image")
+                            }
+                          >
+                            {provider.activeImage
+                              ? "فعال برای تصویر"
+                              : "فعال‌سازی تصویر"}
+                          </button>
+                          <button
+                            className="icon-danger"
+                            onClick={() => removeProvider(provider.id)}
+                          >
+                            حذف
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                </div>
+                <form
+                  className="admin-form"
+                  onSubmit={(event) => saveProvider(event, "image")}
+                >
+                  <label>
+                    ارائه‌دهنده تصویر
+                    <select
+                      value={imageForm.presetId || "custom"}
+                      onChange={(event) =>
+                        presetChange(event.target.value, "image")
+                      }
+                    >
+                      {(data?.presets || []).map((preset) => (
+                        <option key={preset.id} value={preset.id}>
+                          {preset.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    نام نمایشی
+                    <input
+                      value={imageForm.name || ""}
+                      onChange={(event) =>
+                        updateForm("image", { name: event.target.value })
+                      }
+                      required
+                    />
+                  </label>
+                  <label>
+                    Base URL تصویر
+                    <input
+                      dir="ltr"
+                      value={imageForm.baseUrl || ""}
+                      onChange={(event) =>
+                        updateForm("image", { baseUrl: event.target.value })
+                      }
+                      required
+                    />
+                  </label>
+                  <label>
+                    مسیر دریافت مدل‌ها
+                    <input
+                      dir="ltr"
+                      value={imageForm.modelsPath || "/models"}
+                      onChange={(event) =>
+                        updateForm("image", { modelsPath: event.target.value })
+                      }
+                      placeholder="/models"
+                    />
+                  </label>
+                  <label>
+                    مسیر تولید تصویر
+                    <input
+                      dir="ltr"
+                      value={imageForm.imagePath || "/images/generations"}
+                      onChange={(event) =>
+                        updateForm("image", { imagePath: event.target.value })
+                      }
+                      placeholder="/images/generations"
+                    />
+                  </label>
+                  <label>
+                    API key تصویر{" "}
+                    <span className="muted">(جدا از کلید چت)</span>
+                    <input
+                      dir="ltr"
+                      type="password"
+                      autoComplete="new-password"
+                      placeholder={
+                        activeImage?.configured
+                          ? "کلید فعلی تصویر محفوظ است؛ برای تعویض وارد کنید"
+                          : "کلید API تصویر"
+                      }
+                      value={imageForm.apiKey || ""}
+                      onChange={(event) =>
+                        updateForm("image", { apiKey: event.target.value })
+                      }
+                    />
+                  </label>
+                  <label>
+                    مدل تولید تصویر
+                    <select
+                      dir="ltr"
+                      value={imageForm.model || ""}
+                      disabled={!imageModelsToken || !imageModels.length}
+                      onChange={(event) =>
+                        setImageForm({
+                          ...imageForm,
+                          model: event.target.value,
+                        })
+                      }
+                      required
+                    >
+                      <option value="">
+                        ابتدا مدل‌های تصویر را دریافت کنید
+                      </option>
+                      {imageModels.map((model) => (
+                        <option key={model} value={model}>
+                          {model}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <div className="admin-actions">
+                    <button
+                      type="button"
+                      className="secondary-btn"
+                      disabled={
+                        busy ||
+                        !imageForm.baseUrl ||
+                        (!imageForm.apiKey && !imageForm.id)
+                      }
+                      onClick={() => fetchModels("image")}
+                    >
+                      {busy
+                        ? "در حال دریافت…"
+                        : imageModelsToken
+                          ? `مدل‌های تصویر دریافت شد (${imageModels.length})`
+                          : "۱) دریافت مدل‌های تصویر"}
+                    </button>
+                    <button
+                      className="primary-btn"
+                      disabled={
+                        busy ||
+                        !imageModelsToken ||
+                        !imageModels.includes(imageForm.model)
+                      }
+                    >
+                      {busy ? "در حال ذخیره…" : "۲) ذخیره اتصال تصویر"}
+                    </button>
+                  </div>
+                </form>
+                <div className="provider-test-box image-test-box">
+                  <h3>تست مستقل تولید تصویر</h3>
+                  <p>
+                    این آزمایش واقعاً درخواست ساخت تصویر می‌فرستد و ممکن است
+                    هزینه داشته باشد.
+                  </p>
+                  <label>
+                    شرح تصویر آزمایشی
+                    <textarea
+                      rows="3"
+                      value={imageTestPrompt}
+                      onChange={(event) =>
+                        setImageTestPrompt(event.target.value)
+                      }
+                    />
+                  </label>
+                  <button
+                    className="primary-btn test-btn"
+                    disabled={busy || !imageForm.id || !imageForm.model}
+                    onClick={() => test("image")}
+                  >
+                    {busy ? "در حال تست تصویر…" : "تولید تصویر آزمایشی"}
+                  </button>
+                  {imageTestOutput && (
+                    <pre className="admin-output">{imageTestOutput}</pre>
+                  )}
+                  {activeImage?.configured && (
+                    <p className="muted">
+                      کلید تصویر روی سرور ثبت شده است؛ وضعیت:{" "}
+                      {activeImage.verifiedAt ? "تست موفق" : "تست نشده"}{" "}
+                      {activeImage.activeImage ? "· فعال" : "· هنوز فعال نشده"}
+                    </p>
+                  )}
+                </div>
+              </>
+            )}
           </section>
         </div>
       )}
@@ -3003,13 +3287,15 @@ function AdminConsole({ csrfToken, onLogout }) {
                     <td>{u.provider}</td>
                     <td dir="ltr">{u.model}</td>
                     <td>
-                      {u.operation === "provider-test"
-                        ? "تست اتصال"
-                        : u.operation === "source-answer"
-                          ? "پرسش منبع"
-                          : u.operation === "image-generation"
-                            ? "تولید تصویر"
-                            : "تولید سند"}
+                      {u.operation === "image-provider-test"
+                        ? "تست مدل تصویر"
+                        : u.operation === "provider-test"
+                          ? "تست اتصال چت"
+                          : u.operation === "source-answer"
+                            ? "پرسش منبع"
+                            : u.operation === "image-generation"
+                              ? "تولید تصویر"
+                              : "تولید سند"}
                     </td>
                     <td>{u.status}</td>
                     <td>{u.latencyMs} ms</td>

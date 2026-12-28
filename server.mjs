@@ -1537,6 +1537,7 @@ async function handle(req, res) {
     return json(res, 200, {
       authConfigured: configuredAuth(),
       localLoginEnabled,
+      localMode,
       databaseConfigured: Boolean(pool),
       databaseReady,
       storageConfigured: configuredStorage(),
@@ -1899,7 +1900,7 @@ async function handle(req, res) {
       });
     }
     const providerMatch = path.match(
-      /^\/api\/admin\/providers\/([^/]+)(?:\/(models|test|activate))?$/,
+      /^\/api\/admin\/providers\/([^/]+)(?:\/(models|test|activate|deactivate))?$/,
     );
     if (providerMatch) {
       const provider = adminProviders.get(decodeURIComponent(providerMatch[1]));
@@ -1910,6 +1911,19 @@ async function handle(req, res) {
         if (activeImageProviderId === provider.id) activeImageProviderId = null;
         await persistLocalAdminState();
         return json(res, 200, { ok: true });
+      }
+      if (providerMatch[2] === "deactivate" && method === "POST") {
+        const { purpose } = await readJson(req);
+        if (purpose === "image" && activeImageProviderId === provider.id)
+          activeImageProviderId = null;
+        else if (purpose !== "image" && activeProviderId === provider.id)
+          activeProviderId = null;
+        await persistLocalAdminState();
+        return json(res, 200, {
+          ok: true,
+          activeProviderId,
+          activeImageProviderId,
+        });
       }
       if (providerMatch[2] === "activate" && method === "POST") {
         const activation = await readJson(req);

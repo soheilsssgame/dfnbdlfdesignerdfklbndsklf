@@ -2778,3 +2778,28 @@ button:disabled {
 .provider-list-heading h2 {
   margin: 0;
 }
+
+.provider-admin-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+.provider-test-box {
+  display: grid;
+  gap: 12px;
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid #e6e9f1;
+}
+.provider-test-box h3 {
+  margin: 0;
+  font-size: 15px;
+}
+.image-provider-card {
+  border-color: #d8def2;
+  box-shadow: 0 12px 35px #2739750b;
+}
+.image-provider-switch {
+  margin-bottom: 14px;
+}
+.image-test-box {
+  margin-top: 20px;
+}

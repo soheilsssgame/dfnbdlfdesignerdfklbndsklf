@@ -75,6 +75,11 @@ test("standalone local projects and assets persist encrypted across server resta
     response.json(),
   );
   assert.equal(health.localLoginEnabled, true);
+  assert.equal(
+    health.localMode,
+    true,
+    "desktop accounts use the persistent local workspace, not the preview shell",
+  );
   assert.equal(health.storageConfigured, true);
   assert.equal(health.databaseReady, false);
   assert.equal(health.modelConfigured, false);
@@ -88,7 +93,33 @@ test("standalone local projects and assets persist encrypted across server resta
     body: JSON.stringify({ username: "demo", password: "123456789" }),
   });
   assert.equal(demoLogin.status, 200);
-  assert.equal((await demoLogin.json()).role, "designer");
+  const demoAuth = await demoLogin.json();
+  assert.equal(demoAuth.role, "designer");
+  const demoHeaders = {
+    cookie: demoLogin.headers.get("set-cookie").split(";")[0],
+    "x-csrf-token": demoAuth.csrfToken,
+    "content-type": "application/json",
+  };
+  const demoProject = await fetch(`${base}/api/projects`, {
+    method: "POST",
+    headers: demoHeaders,
+    body: JSON.stringify({ title: "functional demo account" }),
+  });
+  assert.equal(
+    demoProject.status,
+    201,
+    "standalone demo account can create real saved projects instead of a preview",
+  );
+  const demoProjectId = (await demoProject.json()).project.id;
+  assert.equal(
+    (
+      await fetch(`${base}/api/projects/${demoProjectId}`, {
+        method: "DELETE",
+        headers: demoHeaders,
+      })
+    ).status,
+    204,
+  );
 
   const login = await fetch(`${base}/api/local-auth/login`, {
     method: "POST",

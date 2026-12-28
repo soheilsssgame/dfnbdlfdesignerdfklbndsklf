@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>مقایسهٔ بصری مرجع و خروجی طراح</title>
+    <style>
+      :root { color-scheme: light; font-family: "Yekan Bakh", sans-serif; }
+      * { box-sizing: border-box; }
+      body { margin: 0; background: #f2f4f8; color: #202a3a; }
+      header { padding: 28px clamp(18px, 4vw, 56px); background: #17243d; color: white; }
+      h1 { margin: 0 0 8px; font-size: clamp(22px, 3vw, 34px); }
+      header p { margin: 0; color: #c8d7f0; line-height: 1.8; }
+      .summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding: 18px clamp(18px, 4vw, 56px); }
+      .metric { padding: 14px 16px; border: 1px solid #dce2eb; border-radius: 12px; background: white; }
+      .metric b { display: block; margin-bottom: 4px; color: #334c78; }
+      .metric span { font-size: 14px; line-height: 1.7; }
+      .legend { margin: 0 clamp(18px, 4vw, 56px) 16px; padding: 14px 18px; border-right: 4px solid #e7a653; border-radius: 8px; background: #fff8eb; line-height: 1.8; }
+      main { padding: 0 clamp(18px, 4vw, 56px) 40px; }
+      .row { margin: 0 0 22px; padding: 16px; border: 1px solid #dce2eb; border-radius: 14px; background: white; box-shadow: 0 8px 24px #25344b0b; }
+      .row h2 { margin: 0 0 12px; font-size: 17px; }
+      .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; direction: ltr; align-items: start; }
+      figure { min-width: 0; margin: 0; }
+      figcaption { margin-bottom: 8px; color: #64728a; font: 700 12px/1.5 "Yekan Bakh", sans-serif; }
+      img.reference { display: block; width: 100%; height: auto; border: 1px solid #d8dee8; background: #edf0f5; }
+      iframe.rendered { display: block; width: 100%; border: 1px solid #d8dee8; background: #edf0f5; }
+      .loading { padding: 24px; color: #6b7689; }
+      .notes { margin: 4px clamp(18px, 4vw, 56px) 34px; padding: 18px 22px; border-radius: 12px; background: #e7eef8; line-height: 1.9; }
+      .notes h2 { margin-top: 0; }
+      .notes li { margin: 4px 0; }
+      @media (max-width: 760px) {
+        .summary { grid-template-columns: 1fr; }
+        .pair { grid-template-columns: 1fr; }
+        .row { padding: 12px; }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>مقایسهٔ مرجع PDF با خروجی واقعی HTML</h1>
+      <p>سمت راست هر ردیف، صفحهٔ خروجی HTML در خود مرورگر با CSS خروجی رندر می‌شود؛ سمت چپ، همان صفحه از PDF مرجع است.</p>
+    </header>
+    <section class="summary" aria-label="خلاصه">
+      <div class="metric"><b>مرجع</b><span>۶ صفحه · جلد عمودی، صفحات ۲ تا ۵ افقی، صفحهٔ پایانی عمودی</span></div>
+      <div class="metric"><b>خروجی HTML</b><span>۶ صفحه · جلد عمودی، فهرست افقی، ۴ صفحهٔ محتوای افقی</span></div>
+      <div class="metric"><b>رنگ‌های استخراج‌شده</b><span>#30A8E0 · #404848 · #FFB0D8 · #B0E8E8 · #F03018</span></div>
+    </section>
+    <p class="legend"><b>نکتهٔ مهم:</b> محتوای سمت راست یک پروپوزال ساختگی برای آزمون صفحه‌آرایی است، نه بازنویسی متن PDF. هویت Jay Studio از مرجع عمداً به Northstar Studio در نمونهٔ آزمایشی تبدیل شده و لوگوی مرجع کپی نشده است.</p>
+    <main id="comparison"><p class="loading">در حال آماده‌سازی رندرهای مقایسه…</p></main>
+    <section class="notes">
+      <h2>یافته‌های مقایسهٔ ساختاری و رندر</h2>
+      <ul>
+        <li>جهت صفحهٔ جلد پس از استخراج هندسه با مرجع هماهنگ شد: هر دو عمودی‌اند؛ صفحات ۲ تا ۵ نیز افقی‌اند.</li>
+        <li>اختلاف اصلی ساختاری باقی است: صفحهٔ ۶ مرجع، صفحهٔ پایانی عمودی و تصویری است؛ صفحهٔ ۶ خروجی، یک صفحهٔ محتوایی افقی است و صفحهٔ پایانی جداگانه ندارد.</li>
+        <li>زبان بصری خروجی از آبی/ذغالی، دایره‌ها و اشکال هندسی و لایه‌های پس‌زمینه استفاده می‌کند، اما عکس تمام‌صفحه و ترکیب‌بندی خاص جلد مرجع را بازسازی نمی‌کند.</li>
+        <li>محتوای آزمایشی و برند جایگزین‌اند؛ این مقایسه وفاداری به متن یا اطلاعات PDF را نمی‌سنجد.</li>
+      </ul>
+      <p>برای دیدن همهٔ صفحات، در هر ردیف اسکرول کنید؛ در دسکتاپ صفحهٔ مرجع و خروجی کنار هم هستند.</p>
+    </section>
+    <script type="module">
+      const comparison = document.querySelector("#comparison");
+      const imagePaths = Array.from({ length: 6 }, (_, i) => `reference-pages/page-${String(i + 1).padStart(2, "0")}.png`);
+      const pageNames = ["جلد", "فهرست", "محتوای ۱", "محتوای ۲", "محتوای ۳", "صفحهٔ پایانی مرجع در برابر صفحهٔ ۶ خروجی"];
+      try {
+        const response = await fetch("professional-proposal-demo.html");
+        if (!response.ok) throw new Error("فایل خروجی HTML پیدا نشد");
+        const html = await response.text();
+        const parsed = new DOMParser().parseFromString(html, "text/html");
+        const styles = [...parsed.querySelectorAll("head style")].map((style) => style.textContent).join("\n");
+        const pages = [...parsed.querySelectorAll(".designer-page")];
+        const bodyClass = parsed.body.className;
+        comparison.replaceChildren();
+        for (let i = 0; i < 6; i++) {
+          const page = pages[i];
+          if (!page) break;
+          const portrait = page.classList.contains("cover-page") || page.classList.contains("closing-page");
+          const zoom = portrait ? 0.82 : 0.58;
+          const frameHeight = portrait ? 930 : 470;
+          const frameDocument = `<!doctype html><html lang="${parsed.documentElement.lang}" dir="${parsed.documentElement.dir}"><head><meta charset="utf-8"><style>${styles}</style><style>html,body{margin:0!important;min-height:0!important;background:#fff!important}body{zoom:${zoom};width:${portrait ? 794 : 1123}px}.designer-page{margin:0!important;box-shadow:none!important}</style></head><body class="${bodyClass}"><main>${page.outerHTML}</main></body></html>`;
+          const row = document.createElement("section");
+          row.className = "row";
+          const heading = document.createElement("h2");
+          heading.textContent = `صفحه ${i + 1} — ${pageNames[i]}`;
+          const pair = document.createElement("div");
+          pair.className = "pair";
+          const original = document.createElement("figure");
+          const originalCaption = document.createElement("figcaption");
+          originalCaption.textContent = `PDF مرجع · صفحه ${i + 1}`;
+          const image = document.createElement("img");
+          image.className = "reference";
+          image.src = imagePaths[i];
+          image.alt = `تصویر صفحه ${i + 1} از PDF مرجع`;
+          original.append(originalCaption, image);
+          const generated = document.createElement("figure");
+          const generatedCaption = document.createElement("figcaption");
+          generatedCaption.textContent = `HTML خروجی · صفحه ${i + 1} (${page.className.replaceAll("designer-page", "").trim()})`;
+          const iframe = document.createElement("iframe");
+          iframe.className = "rendered";
+          iframe.title = `رندر HTML خروجی، صفحه ${i + 1}`;
+          iframe.height = String(frameHeight);
+          iframe.srcdoc = frameDocument;
+          generated.append(generatedCaption, iframe);
+          pair.append(original, generated);
+          row.append(heading, pair);
+          comparison.append(row);
+        }
+      } catch (error) {
+        comparison.innerHTML = `<p class="loading">ساخت مقایسه ناموفق بود: ${String(error.message || error)}</p>`;
+      }
+    </script>
+  </body>
+</html>
